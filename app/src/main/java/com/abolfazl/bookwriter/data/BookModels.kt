@@ -203,7 +203,7 @@ object BookOperations {
         val chapters = book.chapters.map { chapter ->
             val blocks = chapter.blocks.mapNotNull { block ->
                 if (block.tableCells.size == 7) {
-                    val rowKey = normalizeForDuplicate(block.tableCells.joinToString(" "))
+                    val rowKey = normalizeForDuplicate(block.tableCells.drop(1).joinToString(" "))
                     if (rowKey.isBlank() || seen.add(rowKey)) block else {
                         removed++
                         null
