@@ -131,15 +131,19 @@ class BookOperationsTest {
             example = "I am really looking forward to seeing all of my friends next weekend.",
             exampleTranslation = "من واقعاً مشتاق دیدن همهٔ دوستانم در آخر هفتهٔ آینده هستم."
         ).toTextBlock()
-        val ordinaryText = TextBlock(title = "یادداشت", body = "این یک متن معمولی است.")
         val book = BookDocument(
             title = "واژگان",
-            chapters = listOf(BookChapter(title = "واژه‌ها", blocks = listOf(shortExample, longExample, ordinaryText)))
+            chapters = listOf(BookChapter(title = "واژه‌ها", blocks = listOf(shortExample, longExample)))
+        )
+        val ordinaryBook = BookDocument(
+            title = "متن",
+            chapters = listOf(BookChapter(title = "یادداشت", blocks = listOf(TextBlock(body = "این یک متن معمولی است."))))
         )
 
-        assertEquals(1, shortExample.tableCells.size.let { if (it == 7) 1 else 0 })
-        assertEquals(1, longExample.tableCells.size.let { if (it == 7) 1 else 0 })
+        assertEquals(7, shortExample.tableCells.size)
+        assertEquals(7, longExample.tableCells.size)
         assertEquals(2, book.wordCount)
+        assertEquals(5, ordinaryBook.wordCount)
     }
 
 }
