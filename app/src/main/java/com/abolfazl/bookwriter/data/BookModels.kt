@@ -10,7 +10,8 @@ import java.util.UUID
 data class TextBlock(
     val id: String = UUID.randomUUID().toString(),
     val title: String = "",
-    val body: String = ""
+    val body: String = "",
+    val tableCells: List<String> = emptyList()
 )
 
 data class BookChapter(
@@ -132,6 +133,7 @@ object BookStore {
                                 put("id", block.id)
                                 put("title", block.title)
                                 put("body", block.body)
+                                put("tableCells", JSONArray().apply { block.tableCells.forEach { put(it) } })
                             })
                         }
                     })
@@ -153,7 +155,12 @@ object BookStore {
                             TextBlock(
                                 id = block.optString("id", UUID.randomUUID().toString()),
                                 title = block.optString("title"),
-                                body = block.optString("body")
+                                body = block.optString("body"),
+                                tableCells = block.optJSONArray("tableCells")?.let { cells ->
+                                    buildList {
+                                        for (cellIndex in 0 until cells.length()) add(cells.optString(cellIndex))
+                                    }
+                                } ?: emptyList()
                             )
                         )
                     }
