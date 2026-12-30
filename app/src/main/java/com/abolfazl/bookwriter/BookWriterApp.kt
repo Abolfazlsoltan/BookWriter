@@ -611,7 +611,7 @@ private fun HomePage(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("کتاب فعال", color = Muted, fontSize = 11.sp)
                             Text(book.title.ifBlank { "کتاب بدون عنوان" }, color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("@{book.chapters.size} فصل  ·  @{book.blockCount} بخش  ·  @{book.wordCount} واژه", color = Muted, fontSize = 10.sp)
+                            Text("${book.chapters.size} فصل  ·  ${book.blockCount} بخش  ·  ${book.wordCount} واژه", color = Muted, fontSize = 10.sp)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -848,7 +848,7 @@ private fun LibraryPage(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("کتابخانه", color = Ink, fontSize = 23.sp, fontWeight = FontWeight.Black)
-                    Text("@{books.size} پروژهٔ ذخیره‌شده روی این دستگاه", color = Muted, fontSize = 11.sp)
+                    Text("${books.size} پروژهٔ ذخیره‌شده روی این دستگاه", color = Muted, fontSize = 11.sp)
                 }
                 Button(onClick = onAdd) {
                     Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("کتاب جدید")
@@ -868,7 +868,7 @@ private fun LibraryPage(
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(book.title.ifBlank { "کتاب بدون عنوان" }, color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("@{book.chapters.size} فصل  ·  @{book.blockCount} بخش  ·  @{book.wordCount} واژه", color = Muted, fontSize = 10.sp)
+                        Text("${book.chapters.size} فصل  ·  ${book.blockCount} بخش  ·  ${book.wordCount} واژه", color = Muted, fontSize = 10.sp)
                         if (book.id == selected) Text("کتاب فعال", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     }
                     Box {
