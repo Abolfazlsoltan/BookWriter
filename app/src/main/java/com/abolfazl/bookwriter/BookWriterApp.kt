@@ -341,21 +341,30 @@ fun BookWriterApp(activity: Activity) {
                         onAddBlock = { editingBlock = TextBlock(); addingBlock = true; showBlockDialog = true },
                         onEditBlock = { editingBlock = it; addingBlock = false; showBlockDialog = true },
                         onDelete = { id ->
-                            changeBook { it.copy(chapters = it.chapters.map { ch -> ch.copy(blocks = ch.blocks.filterNot { block -> block.id == id }) }) }
+                            changeBook { current ->
+                                BookOperations.renumberVocabularyEntries(
+                                    current.copy(chapters = current.chapters.map { ch ->
+                                        ch.copy(blocks = ch.blocks.filterNot { block -> block.id == id })
+                                    })
+                                )
+                            }
                         },
                         onMove = { id, delta ->
                             changeBook { current ->
-                                current.copy(chapters = current.chapters.map { ch ->
-                                    if (ch.id != selectedChapterId) ch
-                                    else ch.copy(blocks = moveById(ch.blocks, id, delta) { it.id })
-                                })
+                                BookOperations.renumberVocabularyEntries(
+                                    current.copy(chapters = current.chapters.map { ch ->
+                                        if (ch.id != selectedChapterId) ch
+                                        else ch.copy(blocks = moveById(ch.blocks, id, delta) { it.id })
+                                    })
+                                )
                             }
                         },
                         onImport = { importLauncher.launch(arrayOf("text/*", "text/tab-separated-values", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) },
                         onPaste = { showPasteDialog = true },
                         onClean = {
                             val (clean, removed) = BookOperations.removeDuplicateLines(book)
-                            books = books.map { if (it.id == book.id) clean else it }
+                            val renumbered = BookOperations.renumberVocabularyEntries(clean)
+                            books = books.map { if (it.id == book.id) renumbered else it }
                             message = if (removed == 0) "تکراری پیدا نشد." else removed.toString() + " خط تکراری حذف شد."
                         }
                     )
