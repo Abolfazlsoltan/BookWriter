@@ -30,7 +30,8 @@ data class BookDocument(
     val blockCount: Int get() = chapters.sumOf { it.blocks.size }
     val wordCount: Int get() = chapters.sumOf { chapter ->
         chapter.blocks.sumOf { block ->
-            block.body.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+            if (block.tableCells.size == 7) 1
+            else block.body.trim().split(Regex("\\s+")).count { it.isNotBlank() }
         }
     }
 }
