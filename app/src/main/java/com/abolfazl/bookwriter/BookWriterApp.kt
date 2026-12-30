@@ -136,7 +136,7 @@ fun BookWriterApp(activity: Activity) {
             } else {
                 current.chapters + appendedChapter
             }
-            current.copy(chapters = updatedChapters)
+            BookOperations.renumberVocabularyEntries(current.copy(chapters = updatedChapters))
         }
         selectedChapterId = appendedChapter.id
     }
