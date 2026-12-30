@@ -32,7 +32,10 @@ object VocabularyCodec {
             val values = columns.map { it.trim() }
             val word = values[0]
             val meaning = values[1]
-            if (index == 0 && word.equals("word", true) && meaning.equals("meaning", true)) return@forEachIndexed
+            if (firstContentRow) {
+                firstContentRow = false
+                if (word.equals("word", true) && meaning.equals("meaning", true)) return@forEachIndexed
+            }
             if (word.isBlank() || meaning.isBlank()) {
                 throw IllegalArgumentException("در خط ${index + 1}، واژهٔ انگلیسی و معنی فارسی اجباری است.")
             }
