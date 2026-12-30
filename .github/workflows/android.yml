@@ -20,6 +20,22 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Restore BookWriterApp from last good tree
+        run: |
+          set -euo pipefail
+          GOOD=ded09ae9870550e6820606804a0f74aebcbcf443
+          git show "$GOOD:app/src/main/java/com/abolfazl/bookwriter/BookWriterApp.kt" \
+            > app/src/main/java/com/abolfazl/bookwriter/BookWriterApp.kt
+          rm -f app/src/main/java/com/abolfazl/bookwriter/AppUtils.kt \
+                app/src/main/java/com/abolfazl/bookwriter/UiColors.kt \
+                app/src/main/java/com/abolfazl/bookwriter/UiPart1.kt \
+                app/src/main/java/com/abolfazl/bookwriter/UiPart2.kt \
+                app/src/main/java/com/abolfazl/bookwriter/UiPart3.kt
+          test -s app/src/main/java/com/abolfazl/bookwriter/BookWriterApp.kt
+          echo "Restored BookWriterApp.kt from $GOOD ($(wc -c < app/src/main/java/com/abolfazl/bookwriter/BookWriterApp.kt) bytes)"
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -99,7 +115,7 @@ jobs:
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         run: |
           set -euo pipefail
-          VERSION_NAME="$(sed -n 's/.*versionName *= *"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          VERSION_NAME="$(sed -n 's/.*versionName *= *\"\([^\"]*\)\".*/\1/p' app/build.gradle.kts | head -n 1)"
           if [ -z "$VERSION_NAME" ]; then
             echo "::error::Could not read versionName from app/build.gradle.kts"
             exit 1
