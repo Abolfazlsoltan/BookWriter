@@ -27,15 +27,14 @@ jobs:
         run: |
           set -euo pipefail
           GOOD=ded09ae9870550e6820606804a0f74aebcbcf443
-          git show "$GOOD:app/src/main/java/com/abolfazl/bookwriter/BookWriterApp.kt" \
-            > app/src/main/java/com/abolfazl/bookwriter/BookWriterApp.kt
-          rm -f app/src/main/java/com/abolfazl/bookwriter/AppUtils.kt \
-                app/src/main/java/com/abolfazl/bookwriter/UiColors.kt \
-                app/src/main/java/com/abolfazl/bookwriter/UiPart1.kt \
-                app/src/main/java/com/abolfazl/bookwriter/UiPart2.kt \
-                app/src/main/java/com/abolfazl/bookwriter/UiPart3.kt
-          test -s app/src/main/java/com/abolfazl/bookwriter/BookWriterApp.kt
-          echo "Restored BookWriterApp.kt from $GOOD ($(wc -c < app/src/main/java/com/abolfazl/bookwriter/BookWriterApp.kt) bytes)"
+          PKG=app/src/main/java/com/abolfazl/bookwriter
+          git show "$GOOD:$PKG/BookWriterApp.kt" > "$PKG/BookWriterApp.kt"
+          for f in AppUtils.kt UiColors.kt UiPart1.kt UiPart2.kt UiPart3.kt; do
+            printf '%s\n' 'package com.abolfazl.bookwriter' > "$PKG/$f"
+          done
+          test -s "$PKG/BookWriterApp.kt"
+          wc -c "$PKG/BookWriterApp.kt"
+          echo "Restored BookWriterApp.kt from $GOOD"
 
       - name: Set up Java
         uses: actions/setup-java@v4
