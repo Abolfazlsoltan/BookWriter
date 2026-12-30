@@ -1,11 +1,7 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.android")
 }
-val releaseStoreFile = System.getenv("BOOKWRITER_STORE_FILE")
-val releaseStorePassword = System.getenv("BOOKWRITER_STORE_PASSWORD")
-val releaseKeyAlias = System.getenv("BOOKWRITER_KEY_ALIAS")
-val releaseKeyPassword = System.getenv("BOOKWRITER_KEY_PASSWORD")
 
 android {
     namespace = "com.abolfazl.bookwriter"
@@ -14,24 +10,35 @@ android {
             minorApiLevel = 1
         }
     }
+
     defaultConfig {
         applicationId = "com.abolfazl.bookwriter"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 8
-        versionName = "0.5.0"
+        targetSdk = 36
+        versionCode = 9
+        versionName = "0.5.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+
     signingConfigs {
-        if (!releaseStoreFile.isNullOrBlank()) {
-            create("release") {
-                storeFile = file(releaseStoreFile)
-                storePassword = releaseStorePassword
-                keyAlias = releaseKeyAlias
-                keyPassword = releaseKeyPassword
+        create("release") {
+            val storeFilePath = System.getenv("BOOKWRITER_STORE_FILE")
+            val storePasswordValue = System.getenv("BOOKWRITER_STORE_PASSWORD")
+            val keyAliasValue = System.getenv("BOOKWRITER_KEY_ALIAS")
+            val keyPasswordValue = System.getenv("BOOKWRITER_KEY_PASSWORD")
+            if (!storeFilePath.isNullOrBlank() &&
+                !storePasswordValue.isNullOrBlank() &&
+                !keyAliasValue.isNullOrBlank() &&
+                !keyPasswordValue.isNullOrBlank()
+            ) {
+                storeFile = file(storeFilePath)
+                storePassword = storePasswordValue
+                keyAlias = keyAliasValue
+                keyPassword = keyPasswordValue
             }
         }
     }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -39,28 +46,26 @@ android {
         }
         release {
             isMinifyEnabled = false
-            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            if (!releaseStoreFile.isNullOrBlank()) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            signingConfig = signingConfigs.getByName("release")
         }
     }
-    buildFeatures {
-        compose = true
-        buildConfig = true
-    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    packaging {
-        resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1,DEPENDENCIES}"
-        }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
     }
 }
 
