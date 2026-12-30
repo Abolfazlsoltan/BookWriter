@@ -1,34 +1,36 @@
 # BookWriter
 
-BookWriter is a native Android-first book production workspace. It turns pasted AI-generated text and imported documents into structured, editable books, then prepares print-ready PDF and Word (DOCX) files.
+**BookWriter** is a native Android workspace for turning AI-generated text and imported documents into structured, editable books and print-ready files.
 
-## Current implementation
+## What is in the first implementation
 
-- Native Android app built with Kotlin and Jetpack Compose.
-- Local-first book, chapter and content-block storage.
-- Import plain text, Markdown, CSV, DOCX and text-based PDF documents.
-- Paste content directly into a chapter without generating another file.
-- Edit, add, remove, search and reorder chapters and blocks.
-- Detect and remove repeated paragraphs/lines across the whole book.
-- Print settings for A4/A5/B5, font family, type size, margins, line spacing and RTL/LTR direction.
+- Kotlin + Jetpack Compose Android application, designed for phone screens.
+- Local-first library with multiple books, chapters and editable content blocks.
+- Paste long AI responses directly into the app; another file-generation step is not required.
+- Import TXT, Markdown, CSV, DOCX and text-based PDF through Android's document picker.
+- Edit, add, remove, search and reorder chapters and content blocks.
+- Detect and remove exact repeated lines across the whole book. The first occurrence is kept.
+- Print settings: A4, A5 and B5; font family; font size; page margins; line spacing; RTL/LTR; page numbers; chapter page breaks.
 - PDF export and editable DOCX export.
-- Print preview rendered from the actual generated PDF, rather than a separate mock preview.
-- Optional GitHub Releases update check and APK download/install flow.
-- GitHub Actions debug APK builds on pushes and signed release builds on version tags.
+- Print preview rendered from the generated PDF itself, rather than a separate mockup.
+- Optional update check against the latest public GitHub Release.
+- GitHub Actions builds a debug APK on pushes and can publish signed APK releases from version tags.
 
 ## Build
 
-Open the repository in Android Studio or run:
+Open the repository in a recent Android Studio version or use a local Gradle 9.5 installation:
 
 ```bash
-./gradlew assembleDebug
+gradle :app:assembleDebug
 ```
 
-The GitHub Actions workflow builds the debug APK on pushes and pull requests.
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions uploads it as the `BookWriter-debug` artifact.
 
 ## Signed releases and in-app updates
 
-Android requires an update APK to be signed with the same signing certificate as the installed APK. For that reason, a release workflow must use one stable keystore. Create a GitHub Actions repository secret named `BOOKWRITER_SIGNING_CONFIG` containing a JSON object with:
+Android only accepts an in-place update when the new APK is signed with the same signing certificate as the installed app. Keep one stable private keystore for all release versions.
+
+Create a repository Actions secret named `BOOKWRITER_SIGNING_CONFIG`. Its value must be a JSON object:
 
 ```json
 {
@@ -39,19 +41,27 @@ Android requires an update APK to be signed with the same signing certificate as
 }
 ```
 
-The workflow creates a signed APK and attaches it to a GitHub Release when a `v*` tag is pushed. Without this secret, CI still creates a debug APK artifact, but it does not publish an update-capable release. Never commit the keystore or passwords to the repository.
+The release workflow decodes this secret only on the runner. Push a tag such as `v0.1.1` to build a signed release APK and attach it to a GitHub Release. The app checks the latest release, downloads the APK and opens Android's package installer. The user must approve installation.
 
-## Content model
+Without this signing secret, normal CI still builds a debug APK, but tag pushes do not publish an update-capable release. Never commit signing keys or passwords to this repository. Do not change the signing keystore after distributing the first release.
 
-A book contains ordered chapters. Each chapter contains editable text blocks with an optional heading and body. Imported tables are preserved as tab-separated text where possible, so data can be reviewed and refined before print layout.
+## Import and content limitations
 
-## Current scope and known limitations
+- PDF import extracts selectable text. Scanned pages and image-only PDFs are not OCR-processed.
+- DOCX import extracts text and keeps table cell separation as tab-delimited text. It does not preserve the source document's exact Word formatting.
+- DOCX export is an editable Word document. PDF is the print-layout output.
+- Built-in font families are system serif, sans-serif and monospace. A future extension can support user-supplied font files and font embedding.
+- Exact duplicate cleanup ignores case, common punctuation, spacing, Arabic/Persian ي/ک variants and Arabic diacritics. It does not use semantic similarity.
 
-- PDF import extracts selectable text; scanned/image-only PDFs need OCR and are not converted automatically.
-- DOCX import preserves readable paragraphs and table cell separation, not every original Word style.
-- The PDF preview is the exact generated PDF page render. A custom typeface can be selected from the built-in system families; embedding an arbitrary font file is a planned extension.
-- Online update discovery uses the public GitHub Releases endpoint. Installation still requires the Android package installer and user approval.
+## Roadmap
+
+1. Structured vocabulary records (English, IPA, Persian pronunciation, meaning, example, translation) with table-aware DOCX import.
+2. Rich section types, tables, lists, images, footnotes, index and automatic table of contents.
+3. Drag-and-drop chapter/block ordering and a fuller page-layout editor.
+4. Custom font import/embedding and print-quality typography controls.
+5. Backup/restore, cloud sync and export presets.
+6. Content quality tools for missing fields, inconsistent translations and duplicate vocabulary records.
 
 ## License
 
-This repository is currently an application project. Add a license before redistributing it.
+No license has been assigned yet. Add one before redistribution.

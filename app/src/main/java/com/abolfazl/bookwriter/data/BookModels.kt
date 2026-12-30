@@ -1,0 +1,217 @@
+package com.abolfazl.bookwriter.data
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.Normalizer
+import java.util.UUID
+
+data class TextBlock(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String = "",
+    val body: String = ""
+)
+
+data class BookChapter(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String = "فصل جدید",
+    val blocks: List<TextBlock> = emptyList()
+)
+
+data class BookDocument(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String = "کتاب بدون عنوان",
+    val subtitle: String = "",
+    val updatedAt: Long = System.currentTimeMillis(),
+    val chapters: List<BookChapter> = listOf(BookChapter(title = "فصل اول"))
+) {
+    val blockCount: Int get() = chapters.sumOf { it.blocks.size }
+    val wordCount: Int get() = chapters.sumOf { chapter ->
+        chapter.blocks.sumOf { block ->
+            block.body.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+        }
+    }
+}
+
+data class PrintSettings(
+    val paper: String = "A4",
+    val fontFamily: String = "Serif",
+    val fontSize: Int = 12,
+    val marginMm: Int = 18,
+    val lineSpacing: Float = 1.25f,
+    val direction: String = "RTL",
+    val showPageNumbers: Boolean = true,
+    val showChapterBreaks: Boolean = true
+)
+
+object BookStore {
+    private const val FILE_NAME = "bookwriter-library.json"
+    private const val SETTINGS_FILE = "bookwriter-print-settings.json"
+
+    fun load(context: Context): List<BookDocument> {
+        return try {
+            val file = File(context.filesDir, FILE_NAME)
+            if (!file.exists()) {
+                emptyList()
+            } else {
+                val array = JSONObject(file.readText(Charsets.UTF_8)).optJSONArray("books") ?: JSONArray()
+                buildList {
+                    for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        add(item.toBook())
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun save(context: Context, books: List<BookDocument>) {
+        try {
+            val root = JSONObject()
+                .put("schemaVersion", 1)
+                .put("books", JSONArray().apply { books.forEach { put(it.toJson()) } })
+            File(context.filesDir, FILE_NAME).writeText(root.toString(), Charsets.UTF_8)
+        } catch (_: Exception) {
+            // In-memory state remains available; a later save can retry.
+        }
+    }
+
+    fun loadPrintSettings(context: Context): PrintSettings {
+        return try {
+            val file = File(context.filesDir, SETTINGS_FILE)
+            if (!file.exists()) return PrintSettings()
+            val json = JSONObject(file.readText(Charsets.UTF_8))
+            PrintSettings(
+                paper = json.optString("paper", "A4"),
+                fontFamily = json.optString("fontFamily", "Serif"),
+                fontSize = json.optInt("fontSize", 12).coerceIn(8, 24),
+                marginMm = json.optInt("marginMm", 18).coerceIn(5, 40),
+                lineSpacing = json.optDouble("lineSpacing", 1.25).toFloat().coerceIn(1f, 2.5f),
+                direction = json.optString("direction", "RTL"),
+                showPageNumbers = json.optBoolean("showPageNumbers", true),
+                showChapterBreaks = json.optBoolean("showChapterBreaks", true)
+            )
+        } catch (_: Exception) {
+            PrintSettings()
+        }
+    }
+
+    fun savePrintSettings(context: Context, settings: PrintSettings) {
+        try {
+            val json = JSONObject()
+                .put("paper", settings.paper)
+                .put("fontFamily", settings.fontFamily)
+                .put("fontSize", settings.fontSize)
+                .put("marginMm", settings.marginMm)
+                .put("lineSpacing", settings.lineSpacing.toDouble())
+                .put("direction", settings.direction)
+                .put("showPageNumbers", settings.showPageNumbers)
+                .put("showChapterBreaks", settings.showChapterBreaks)
+            File(context.filesDir, SETTINGS_FILE).writeText(json.toString(), Charsets.UTF_8)
+        } catch (_: Exception) {
+            // Keep the active settings in memory if the local write fails.
+        }
+    }
+
+    private fun BookDocument.toJson() = JSONObject().apply {
+        put("id", id)
+        put("title", title)
+        put("subtitle", subtitle)
+        put("updatedAt", updatedAt)
+        put("chapters", JSONArray().apply {
+            chapters.forEach { chapter ->
+                put(JSONObject().apply {
+                    put("id", chapter.id)
+                    put("title", chapter.title)
+                    put("blocks", JSONArray().apply {
+                        chapter.blocks.forEach { block ->
+                            put(JSONObject().apply {
+                                put("id", block.id)
+                                put("title", block.title)
+                                put("body", block.body)
+                            })
+                        }
+                    })
+                })
+            }
+        })
+    }
+
+    private fun JSONObject.toBook(): BookDocument {
+        val chapterJson = optJSONArray("chapters") ?: JSONArray()
+        val chapters = buildList {
+            for (i in 0 until chapterJson.length()) {
+                val chapter = chapterJson.optJSONObject(i) ?: continue
+                val blockJson = chapter.optJSONArray("blocks") ?: JSONArray()
+                val blocks = buildList {
+                    for (j in 0 until blockJson.length()) {
+                        val block = blockJson.optJSONObject(j) ?: continue
+                        add(
+                            TextBlock(
+                                id = block.optString("id", UUID.randomUUID().toString()),
+                                title = block.optString("title"),
+                                body = block.optString("body")
+                            )
+                        )
+                    }
+                }
+                add(
+                    BookChapter(
+                        id = chapter.optString("id", UUID.randomUUID().toString()),
+                        title = chapter.optString("title", "فصل"),
+                        blocks = blocks
+                    )
+                )
+            }
+        }
+        return BookDocument(
+            id = optString("id", UUID.randomUUID().toString()),
+            title = optString("title", "کتاب"),
+            subtitle = optString("subtitle"),
+            updatedAt = optLong("updatedAt", System.currentTimeMillis()),
+            chapters = chapters.ifEmpty { listOf(BookChapter(title = "فصل اول")) }
+        )
+    }
+}
+
+object BookOperations {
+    fun normalizeForDuplicate(value: String): String {
+        return Normalizer.normalize(value, Normalizer.Form.NFKC)
+            .replace('ي', 'ی')
+            .replace('ك', 'ک')
+            .lowercase()
+            .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+            .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+            .trim()
+            .replace(Regex("\\s+"), " ")
+    }
+
+    /** Removes exact repeated non-empty lines across the whole book and keeps the first copy. */
+    fun removeDuplicateLines(book: BookDocument): Pair<BookDocument, Int> {
+        val seen = HashSet<String>()
+        var removed = 0
+        val chapters = book.chapters.map { chapter ->
+            val blocks = chapter.blocks.mapNotNull { block ->
+                val output = ArrayList<String>()
+                block.body.replace("\r\n", "\n").replace('\r', '\n').lines().forEach { line ->
+                    val normalized = normalizeForDuplicate(line)
+                    if (normalized.isEmpty()) {
+                        if (output.lastOrNull()?.isNotEmpty() == true) output.add("")
+                    } else if (seen.add(normalized)) {
+                        output.add(line)
+                    } else {
+                        removed++
+                    }
+                }
+                while (output.lastOrNull()?.isEmpty() == true) output.removeAt(output.lastIndex)
+                val cleaned = output.joinToString("\n")
+                if (cleaned.isBlank() && block.title.isBlank()) null else block.copy(body = cleaned)
+            }
+            chapter.copy(blocks = blocks)
+        }
+        return book.copy(chapters = chapters, updatedAt = System.currentTimeMillis()) to removed
+    }
+}
