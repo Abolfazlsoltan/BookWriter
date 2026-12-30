@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+
+- Count each structured seven-column vocabulary entry as exactly one word, regardless of the length of its meaning, pronunciation, example, or translation.
+- Apply the same counting rule to the per-entry label and the book-wide word total; ordinary prose blocks continue to use whitespace-based word counting.
+
+
 ## 0.3.1
 
 - Made vocabulary numbering application-managed across the entire book: every import is renumbered in printed chapter order, even when an AI restarts its input numbering at 1 or repeats serial values.
