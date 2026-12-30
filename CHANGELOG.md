@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- Made vocabulary numbering application-managed: every imported batch is appended after existing entries in its category chapter, even when an AI restarts its input numbering at 1 or repeats serial values.
+- Reuses an existing chapter with the same category title instead of creating duplicate category chapters on every import.
+- Renumbers existing vocabulary rows in chapter order to keep numbering continuous after removals or edits.
+- Keeps the serial-number field visible but read-only during vocabulary editing.
+
 ## 0.3.0
 
 - Replaced the earlier optional five-column vocabulary input with the exact seven-column schema used in every supplied Word sample: number, English, IPA, Persian pronunciation, Persian meaning, English example and Persian example translation.
