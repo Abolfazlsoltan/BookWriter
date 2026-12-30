@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- Replaced the earlier optional five-column vocabulary input with the exact seven-column schema used in every supplied Word sample: number, English, IPA, Persian pronunciation, Persian meaning, English example and Persian example translation.
+- Made all seven fields mandatory and enforced the exact header order plus continuous numbering.
+- Added direct recognition of category-labelled sample DOCX tables; category names are preserved as book chapters.
+- Preserved vocabulary rows as structured data and rendered them as seven-column tables in PDF and editable DOCX exports.
+- Added row-aware duplicate removal and field-by-field editing for vocabulary entries.
+- Expanded validation tests for missing fields, malformed headers, numbering and category headings.
+
 ## 0.2.0
 
 - Refreshed the interface with a light editorial visual system, clearer hierarchy, a redesigned home screen and an application icon.
