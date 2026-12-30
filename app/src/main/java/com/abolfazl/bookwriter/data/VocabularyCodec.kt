@@ -36,15 +36,16 @@ object VocabularyCodec {
 
         require(lines.isNotEmpty()) { "فایل خالی است." }
 
-        val headerLine = lines.first()
-        val actualHeaders = headerLine.second.split('\t', ignoreCase = false, limit = 8).map { it.trim() }
-        require(actualHeaders == headers) {
-            "سرستون‌های خط " + headerLine.first + " با نمونه یکسان نیست. ترتیب لازم: " + headers.joinToString(" | ")
+        val headerIndex = lines.indexOfFirst { (_, raw) ->
+            raw.split('\t', ignoreCase = false, limit = 8).map { it.trim() } == headers
         }
-
+        require(headerIndex in 0..1) {
+            "سرستون‌های هفت‌گانهٔ نمونه پیدا نشدند. ترتیب لازم: " + headers.joinToString(" | ")
+        }
+        val headerLine = lines[headerIndex]
         val entries = mutableListOf<VocabularyEntry>()
         var expectedNumber = 1
-        lines.drop(1).forEach { (lineNumber, raw) ->
+        lines.drop(headerIndex + 1).forEach { (lineNumber, raw) ->
             val values = raw.split('\t', ignoreCase = false, limit = 8).map { it.trim() }
             require(values.size == 7) {
                 "خط " + lineNumber + " باید دقیقاً ۷ ستون داشته باشد؛ هیچ ستونی را حذف نکن."
@@ -74,6 +75,22 @@ object VocabularyCodec {
         }
         require(entries.isNotEmpty()) { "بعد از سرستون‌ها هیچ مدخل واژگانی وجود ندارد." }
         return entries
+    }
+
+    /** True when raw TSV text contains the exact sample header, optionally after a category title. */
+    fun hasHeader(source: String): Boolean {
+        val rows = source.replace("\r\n", "\n").replace('\r', '\n')
+            .lines().filter { it.isNotBlank() }.take(2)
+        return rows.any { it.split('\t', ignoreCase = false, limit = 8).map { cell -> cell.trim() } == headers }
+    }
+
+    /** Category heading used by the supplied Word files, when present before the header row. */
+    fun categoryTitle(source: String): String? {
+        val rows = source.replace("\r\n", "\n").replace('\r', '\n')
+            .lines().filter { it.isNotBlank() }
+        if (rows.size < 2) return null
+        val headerAt = rows.indexOfFirst { it.split('\t', ignoreCase = false, limit = 8).map { cell -> cell.trim() } == headers }
+        return if (headerAt == 1) rows.first().trim().takeIf { it.isNotBlank() } else null
     }
 
     fun exampleTemplate(): String = listOf(
