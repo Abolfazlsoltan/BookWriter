@@ -2,6 +2,8 @@ package com.abolfazl.bookwriter
 
 import android.app.Activity
 import android.content.Context
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
@@ -24,6 +26,9 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -45,12 +50,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-private val AppBg = Color(0xFF0B1020)
-private val Panel = Color(0xFF151C30)
-private val Muted = Color(0xFFB7BED2)
-private val Accent = Color(0xFFB8A7FF)
-private val Mint = Color(0xFF68DCCB)
+private val AppBg = Color(0xFFF3F6F5)
+private val Panel = Color(0xFFFFFFFF)
+private val Muted = Color(0xFF687572)
+private val Accent = Color(0xFF167A6F)
+private val Mint = Color(0xFF268B78)
+private val Ink = Color(0xFF1E2B2A)
+private val SoftPanel = Color(0xFFE7F1EE)
 
 @Composable
 fun BookWriterApp(activity: Activity) {
@@ -69,8 +79,17 @@ fun BookWriterApp(activity: Activity) {
     var showPasteDialog by remember { mutableStateOf(false) }
     var pastedTitle by remember { mutableStateOf("") }
     var pastedBody by remember { mutableStateOf("") }
+    var pasteAsVocabulary by rememberSaveable { mutableStateOf(false) }
     var update by remember { mutableStateOf<UpdateInfo?>(null) }
     var showUpdate by remember { mutableStateOf(false) }
+    var showFormatGuide by remember { mutableStateOf(false) }
+    var updateChecking by remember { mutableStateOf(false) }
+    var installingUpdate by remember { mutableStateOf(false) }
+    var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateMessage by remember { mutableStateOf("بررسی خودکار هنگام بازشدن برنامه فعال است.") }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val updatePrefs = remember { context.getSharedPreferences("bookwriter-updates", Context.MODE_PRIVATE) }
+    var lastUpdateCheck by remember { mutableLongStateOf(updatePrefs.getLong("last_check", 0L)) }
 
     val book = books.firstOrNull { it.id == selectedBookId } ?: books.first()
     val chapter = book.chapters.firstOrNull { it.id == selectedChapterId } ?: book.chapters.firstOrNull()
@@ -87,6 +106,58 @@ fun BookWriterApp(activity: Activity) {
         }
     }
 
+    fun addVocabularyEntries(entries: List<VocabularyEntry>) {
+        changeBook { current ->
+            current.copy(chapters = current.chapters.map { ch ->
+                if (ch.id == selectedChapterId) ch.copy(blocks = ch.blocks + entries.map { it.toTextBlock() }) else ch
+            })
+        }
+    }
+
+    suspend fun checkForUpdates(force: Boolean) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastUpdateCheck < 15 * 60 * 1000L) return
+        updateChecking = true
+        val found = withContext(Dispatchers.IO) {
+            GithubUpdater.checkForUpdate(BuildConfig.VERSION_NAME)
+        }
+        lastUpdateCheck = now
+        updatePrefs.edit().putLong("last_check", now).apply()
+        update = found
+        updateMessage = if (found != null) {
+            "نسخهٔ ${found.version} آمادهٔ دریافت است."
+        } else {
+            "نسخهٔ جدیدی پیدا نشد؛ در صورت اتصال اینترنت دوباره بررسی کن."
+        }
+        showUpdate = found != null
+        updateChecking = false
+    }
+
+    fun startUpdateDownload(target: UpdateInfo) {
+        scope.launch {
+            installingUpdate = true
+            updateMessage = "در حال دریافت و بررسی فایل به‌روزرسانی…"
+            val result = GithubUpdater.downloadAndInstall(activity, target)
+            installingUpdate = false
+            updateMessage = if (result.isSuccess) {
+                "فایل بررسی شد؛ تأیید نهایی نصب با اندروید است."
+            } else {
+                "به‌روزرسانی انجام نشد: ${result.exceptionOrNull()?.message ?: "خطای نامشخص"}"
+            }
+        }
+    }
+
+    val installPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val waiting = pendingUpdate
+        pendingUpdate = null
+        if (waiting != null) {
+            if (GithubUpdater.canInstallPackages(activity)) startUpdateDownload(waiting)
+            else updateMessage = "اجازهٔ نصب فعال نشد؛ برای نصب نسخهٔ تازه باید این اجازه را بدهی."
+        }
+    }
+
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) scope.launch {
             var imported = 0
@@ -95,7 +166,12 @@ fun BookWriterApp(activity: Activity) {
                 try {
                     val name = fileName(context, uri)
                     val text = DocumentCodec.importText(context, uri, name)
-                    if (text.isNotBlank()) {
+                    val extension = name.substringAfterLast('.', "").lowercase()
+                    if (text.isNotBlank() && (extension == "tsv" || extension == "vocab")) {
+                        val entries = VocabularyCodec.parseTsv(text)
+                        addVocabularyEntries(entries)
+                        imported += entries.size
+                    } else if (text.isNotBlank()) {
                         addText(name.substringBeforeLast('.', name), text)
                         imported++
                     } else failed++
@@ -131,9 +207,16 @@ fun BookWriterApp(activity: Activity) {
 
     LaunchedEffect(books) { delay(300); BookStore.save(context, books) }
     LaunchedEffect(printSettings) { BookStore.savePrintSettings(context, printSettings) }
-    LaunchedEffect(Unit) {
-        update = withContext(Dispatchers.IO) { GithubUpdater.checkForUpdate(BuildConfig.VERSION_NAME) }
-        showUpdate = update != null
+    LaunchedEffect(Unit) { checkForUpdates(force = true) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                scope.launch { checkForUpdates(force = false) }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -143,11 +226,23 @@ fun BookWriterApp(activity: Activity) {
                 Surface(color = AppBg) {
                     Row(Modifier.fillMaxWidth().padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("BOOKWRITER", color = Color.White, fontWeight = FontWeight.Black, fontSize = 17.sp, letterSpacing = 1.4.sp)
+                            Text("BOOKWRITER", color = Ink, fontWeight = FontWeight.Black, fontSize = 17.sp, letterSpacing = 1.4.sp)
                             Text("از متن خام تا کتاب چاپی", color = Muted, fontSize = 11.sp)
                         }
-                        if (update != null) Text("به‌روزرسانی جدید", color = Mint, fontSize = 10.sp)
-                        Surface(color = Panel, shape = CircleShape) {
+                        if (update != null) {
+                            Surface(color = SoftPanel, shape = RoundedCornerShape(50)) {
+                                Row(
+                                    Modifier.clickable { tab = "more" }.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.SystemUpdate, null, tint = Accent, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("نسخهٔ تازه", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Surface(color = SoftPanel, shape = RoundedCornerShape(15.dp)) {
                             Icon(Icons.Default.MenuBook, null, tint = Accent, modifier = Modifier.padding(10.dp).size(22.dp))
                         }
                     }
@@ -160,7 +255,7 @@ fun BookWriterApp(activity: Activity) {
                         Triple("library", "کتاب‌ها", Icons.Default.LibraryBooks),
                         Triple("edit", "ویرایش", Icons.Default.Edit),
                         Triple("print", "چاپ", Icons.Default.Print),
-                        Triple("preview", "پیش‌نمایش", Icons.Default.Visibility)
+                        Triple("more", "بیشتر", Icons.Default.Tune)
                     )
                     navItems.forEach { item ->
                         NavigationBarItem(
@@ -178,9 +273,11 @@ fun BookWriterApp(activity: Activity) {
                     "home" -> HomePage(
                         book, books.size,
                         onEdit = { tab = "edit" },
-                        onImport = { importLauncher.launch(arrayOf("text/*", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) },
+                        onImport = { importLauncher.launch(arrayOf("text/*", "text/tab-separated-values", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) },
                         onPaste = { showPasteDialog = true },
-                        onPrint = { tab = "print" }
+                        onPrint = { tab = "print" },
+                        onFormatGuide = { showFormatGuide = true },
+                        onMore = { tab = "more" }
                     )
                     "library" -> LibraryPage(
                         books, selectedBookId,
@@ -226,7 +323,7 @@ fun BookWriterApp(activity: Activity) {
                                 })
                             }
                         },
-                        onImport = { importLauncher.launch(arrayOf("text/*", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) },
+                        onImport = { importLauncher.launch(arrayOf("text/*", "text/tab-separated-values", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) },
                         onPaste = { showPasteDialog = true },
                         onClean = {
                             val (clean, removed) = BookOperations.removeDuplicateLines(book)
@@ -242,9 +339,40 @@ fun BookWriterApp(activity: Activity) {
                         onWord = { wordLauncher.launch(fileSafe(book.title) + ".docx") }
                     )
                     "preview" -> PdfPreviewPage(book, printSettings) { tab = "print" }
+                    "more" -> MorePage(
+                        currentVersion = BuildConfig.VERSION_NAME,
+                        update = update,
+                        checking = updateChecking,
+                        installing = installingUpdate,
+                        lastChecked = lastUpdateCheck,
+                        message = updateMessage,
+                        onCheckUpdates = { scope.launch { checkForUpdates(force = true) } },
+                        onInstallUpdate = {
+                            val target = update
+                            if (target != null) {
+                                if (GithubUpdater.canInstallPackages(activity)) startUpdateDownload(target)
+                                else {
+                                    pendingUpdate = target
+                                    installPermissionLauncher.launch(GithubUpdater.installPermissionIntent(activity))
+                                }
+                            }
+                        },
+                        onFormatGuide = { showFormatGuide = true }
+                    )
                 }
             }
         }
+    }
+
+    if (showFormatGuide) {
+        VocabularyFormatDialog(
+            onDismiss = { showFormatGuide = false },
+            onCopy = {
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("BookWriter TSV prompt", VocabularyCodec.aiInstruction()))
+                updateMessage = "دستور تولید واژگان کپی شد."
+            }
+        )
     }
 
     if (showBlockDialog) {
@@ -273,18 +401,37 @@ fun BookWriterApp(activity: Activity) {
             title = { Text("چسباندن متن از هوش مصنوعی") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    OutlinedTextField(pastedTitle, { pastedTitle = it }, label = { Text("عنوان بخش") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(pastedBody, { pastedBody = it }, label = { Text("متن کامل") }, modifier = Modifier.fillMaxWidth().height(230.dp), minLines = 8)
+                    OutlinedTextField(pastedTitle, { pastedTitle = it }, label = { Text("عنوان بخش (اختیاری)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(pastedBody, { pastedBody = it }, label = { Text("متن یا دادهٔ TSV") }, modifier = Modifier.fillMaxWidth().height(230.dp), minLines = 8)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = pasteAsVocabulary, onCheckedChange = { pasteAsVocabulary = it })
+                        Text("ورودی، فهرست واژگان با ستون‌های Tab است.", color = Ink, fontSize = 11.sp)
+                    }
+                    TextButton(onClick = { showFormatGuide = true }) { Text("نمایش قالب استاندارد واژگان") }
                 }
             },
             confirmButton = {
                 TextButton(enabled = pastedBody.isNotBlank(), onClick = {
-                    addText(pastedTitle.ifBlank { "متن جدید" }, pastedBody)
-                    pastedTitle = ""
-                    pastedBody = ""
-                    message = "متن به کتاب اضافه شد."
-                    showPasteDialog = false
-                }) { Text("افزودن به کتاب") }
+                    if (pasteAsVocabulary) {
+                        try {
+                            val entries = VocabularyCodec.parseTsv(pastedBody)
+                            addVocabularyEntries(entries)
+                            message = "${entries.size} واژه به کتاب اضافه شد."
+                            pastedBody = ""
+                            pastedTitle = ""
+                            pasteAsVocabulary = false
+                            showPasteDialog = false
+                        } catch (error: Exception) {
+                            message = error.message ?: "قالب واژگان معتبر نیست."
+                        }
+                    } else {
+                        addText(pastedTitle.ifBlank { "متن جدید" }, pastedBody)
+                        pastedTitle = ""
+                        pastedBody = ""
+                        message = "متن به کتاب اضافه شد."
+                        showPasteDialog = false
+                    }
+                }) { Text(if (pasteAsVocabulary) "افزودن واژه‌ها" else "افزودن به کتاب") }
             },
             dismissButton = { TextButton(onClick = { showPasteDialog = false }) { Text("لغو") } }
         )
@@ -292,10 +439,18 @@ fun BookWriterApp(activity: Activity) {
     if (showUpdate && update != null) {
         AlertDialog(
             onDismissRequest = { showUpdate = false },
-            title = { Text("نسخهٔ جدید BookWriter") },
-            text = { Text("نسخهٔ " + update!!.version + " منتشر شده است. نصب نهایی با تأیید نصب‌کنندهٔ اندروید انجام می‌شود.") },
+            title = { Text("به‌روزرسانی BookWriter") },
+            text = { Text("نسخهٔ ${update!!.version} آماده است. فایل پیش از نصب از نظر SHA-256، شناسهٔ برنامه و امضای دیجیتال بررسی می‌شود. نصب نهایی را اندروید از تو تأیید می‌گیرد.") },
             confirmButton = {
-                TextButton(onClick = { GithubUpdater.downloadAndInstall(activity, update!!); showUpdate = false }) { Text("دریافت و نصب") }
+                TextButton(onClick = {
+                    val target = update!!
+                    showUpdate = false
+                    if (GithubUpdater.canInstallPackages(activity)) startUpdateDownload(target)
+                    else {
+                        pendingUpdate = target
+                        installPermissionLauncher.launch(GithubUpdater.installPermissionIntent(activity))
+                    }
+                }) { Text("دریافت و نصب") }
             },
             dismissButton = { TextButton(onClick = { showUpdate = false }) { Text("بعداً") } }
         )
@@ -303,45 +458,266 @@ fun BookWriterApp(activity: Activity) {
 }
 
 @Composable
-private fun HomePage(book: BookDocument, totalBooks: Int, onEdit: () -> Unit, onImport: () -> Unit, onPaste: () -> Unit, onPrint: () -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(17.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+private fun HomePage(
+    book: BookDocument,
+    totalBooks: Int,
+    onEdit: () -> Unit,
+    onImport: () -> Unit,
+    onPaste: () -> Unit,
+    onPrint: () -> Unit,
+    onFormatGuide: () -> Unit,
+    onMore: () -> Unit
+) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 17.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         item {
-            Card(shape = RoundedCornerShape(27.dp), colors = CardDefaults.cardColors(containerColor = Color.Transparent)) {
-                Box(Modifier.background(Brush.linearGradient(listOf(Color(0xFF41337E), Color(0xFF1E5260)))).padding(22.dp)) {
+            Card(
+                shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Brush.linearGradient(listOf(Color(0xFF123D39), Color(0xFF237F70))))
+                        .padding(22.dp)
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("استودیوی ساخت کتاب", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                        Text("متن‌های هوش مصنوعی را وارد کن، فصل‌بندی کن و نسخهٔ آمادهٔ چاپ بساز.", color = Color.White.copy(alpha = .85f), fontSize = 13.sp, lineHeight = 21.sp)
-                        Button(onClick = onEdit) { Icon(Icons.Default.Edit, null); Spacer(Modifier.width(6.dp)); Text("ادامهٔ ویرایش") }
+                        Surface(color = Color.White.copy(alpha = .14f), shape = RoundedCornerShape(30.dp)) {
+                            Text(
+                                "BOOK STUDIO  /  فضای ساخت کتاب",
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                        }
+                        Text(
+                            "از متن خام تا کتاب آمادهٔ چاپ",
+                            color = Color.White,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Black,
+                            lineHeight = 32.sp
+                        )
+                        Text(
+                            "متن‌های AI را وارد کن، واژگان را ساختار بده، فصل‌بندی کن و خروجی حرفه‌ای بگیر.",
+                            color = Color.White.copy(alpha = .86f),
+                            fontSize = 12.sp,
+                            lineHeight = 20.sp
+                        )
+                        Button(
+                            onClick = onEdit,
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF123D39))
+                        ) {
+                            Icon(Icons.Default.EditNote, null)
+                            Spacer(Modifier.width(7.dp))
+                            Text("ادامهٔ کار روی کتاب")
+                        }
                     }
                 }
             }
         }
         item {
+            Text("نمای کلی کتابخانه", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MetricCard("کتاب‌ها", totalBooks.toString(), Modifier.weight(1f), Accent)
                 MetricCard("فصل‌ها", book.chapters.size.toString(), Modifier.weight(1f), Mint)
-                MetricCard("واژه‌ها", book.wordCount.toString(), Modifier.weight(1f), Color(0xFFFFC77A))
+                MetricCard("واژه‌ها", book.wordCount.toString(), Modifier.weight(1f), Color(0xFFB77A35))
             }
         }
-        item { Text("شروع سریع", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionCard("واردکردن فایل", "Word، PDF و متن", Icons.Default.FileOpen, onImport, Modifier.weight(1f))
-                ActionCard("چسباندن متن", "مستقیم از AI", Icons.Default.ContentPaste, onPaste, Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("شروع سریع", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Spacer(Modifier.weight(1f))
+                Text("۳ مسیر اصلی", color = Muted, fontSize = 10.sp)
             }
         }
-        item { ActionCard("صفحه‌آرایی و خروجی", "PDF و Word، فونت و حاشیه", Icons.Default.Print, onPrint, Modifier.fillMaxWidth()) }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("جریان کاری پیشنهادی", color = Accent, fontWeight = FontWeight.Bold)
-                    Text("۱. متن‌ها را مستقیماً از چت هوش مصنوعی وارد کن.", color = Color.White, fontSize = 12.sp)
-                    Text("۲. فصل‌ها را مرتب و تکراری‌ها را حذف کن.", color = Color.White, fontSize = 12.sp)
-                    Text("۳. پیش‌نمایش PDF واقعی را بررسی و خروجی بگیر.", color = Color.White, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                ActionCard("واردکردن فایل", "TXT، TSV، Word و PDF", Icons.Default.FileOpen, onImport, Modifier.weight(1f))
+                ActionCard("چسباندن متن", "مستقیم از گفت‌وگوی AI", Icons.Default.ContentPaste, onPaste, Modifier.weight(1f))
+            }
+        }
+        item {
+            ActionCard("قالب فشردهٔ واژگان", "دستور آماده برای تولید TSV با AI", Icons.Default.DataObject, onFormatGuide, Modifier.fillMaxWidth())
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("کتاب فعال", color = Accent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    Text(book.title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${book.chapters.size} فصل  ·  ${book.blockCount} بخش  ·  ${book.wordCount} واژه",
+                        color = Muted,
+                        fontSize = 11.sp
+                    )
+                    OutlinedButton(onClick = onPrint, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.Print, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("صفحه‌آرایی و خروجی PDF / Word")
+                    }
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = SoftPanel), shape = RoundedCornerShape(20.dp)) {
+                Row(Modifier.fillMaxWidth().clickable(onClick = onMore).padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.SystemUpdate, null, tint = Accent, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(11.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("به‌روزرسانی و تنظیمات", color = Ink, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("بررسی خودکار نسخه‌های تازهٔ برنامه", color = Muted, fontSize = 10.sp)
+                    }
+                    Icon(Icons.Default.ChevronLeft, null, tint = Accent)
                 }
             }
         }
     }
+}
+
+
+@Composable
+private fun MorePage(
+    currentVersion: String,
+    update: UpdateInfo?,
+    checking: Boolean,
+    installing: Boolean,
+    lastChecked: Long,
+    message: String,
+    onCheckUpdates: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    onFormatGuide: () -> Unit
+) {
+    val checkedText = if (lastChecked > 0L) {
+        SimpleDateFormat("yyyy/MM/dd  HH:mm", Locale.getDefault()).format(Date(lastChecked))
+    } else "هنوز بررسی نشده است"
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp)
+    ) {
+        item {
+            Text("مرکز کنترل", color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Black)
+            Text("به‌روزرسانی، قالب ورودی AI و اطلاعات برنامه", color = Muted, fontSize = 12.sp)
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(color = SoftPanel, shape = RoundedCornerShape(13.dp)) {
+                            Icon(Icons.Default.SystemUpdate, null, tint = Accent, modifier = Modifier.padding(10.dp).size(23.dp))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("به‌روزرسانی خودکار", color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("نسخهٔ نصب‌شده: $currentVersion", color = Muted, fontSize = 11.sp)
+                        }
+                        if (update != null) {
+                            Surface(color = Color(0xFFFFF0D8), shape = RoundedCornerShape(30.dp)) {
+                                Text("نسخه تازه", color = Color(0xFF8A5A1D), modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp), fontSize = 10.sp)
+                            }
+                        } else {
+                            Icon(Icons.Default.Verified, null, tint = Mint)
+                        }
+                    }
+                    Text("برنامه هنگام بازشدن و بازگشت از پس‌زمینه، نسخهٔ GitHub را بررسی می‌کند. بررسی دستی هم همیشه در دسترس است.", color = Muted, fontSize = 11.sp, lineHeight = 18.sp)
+                    Text("آخرین بررسی: $checkedText", color = Muted, fontSize = 10.sp)
+                    Text(message, color = if (update != null) Accent else Muted, fontSize = 11.sp, lineHeight = 18.sp)
+                    if (update != null) {
+                        Button(onClick = onInstallUpdate, enabled = !installing, modifier = Modifier.fillMaxWidth()) {
+                            if (installing) CircularProgressIndicator(modifier = Modifier.size(17.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Default.Download, null)
+                            Spacer(Modifier.width(7.dp))
+                            Text("دریافت و نصب نسخهٔ ${update.version}")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onCheckUpdates,
+                        enabled = !checking && !installing,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (checking) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.Default.Refresh, null)
+                        Spacer(Modifier.width(7.dp))
+                        Text(if (checking) "در حال بررسی…" else "بررسی مجدد نسخه")
+                    }
+                    Text(
+                        "امنیت نصب: کنترل SHA-256 فایل، شناسهٔ بسته و تطبیق امضای نسخه با برنامهٔ نصب‌شده.",
+                        color = Muted,
+                        fontSize = 10.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.DataObject, null, tint = Accent)
+                        Spacer(Modifier.width(8.dp))
+                        Text("ورودی کم‌حجم واژگان", color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    }
+                    Text("برای فهرست لغات از TSV استفاده کن: یک خط برای هر واژه و Tab بین ستون‌ها. سربرگ و نشانه‌گذاری JSON لازم نیست.", color = Muted, fontSize = 11.sp, lineHeight = 18.sp)
+                    Surface(color = SoftPanel, shape = RoundedCornerShape(12.dp)) {
+                        Text(
+                            "word  →  meaning  →  IPA  →  example  →  example_fa",
+                            color = Ink,
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Button(onClick = onFormatGuide, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.MenuBook, null)
+                        Spacer(Modifier.width(7.dp))
+                        Text("دیدن نمونه و دستور مخصوص AI")
+                    }
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("دربارهٔ BookWriter", color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("ساخت کتاب از متن‌های هوش مصنوعی، ویرایش فصل‌ها و آماده‌سازی خروجی چاپی.", color = Muted, fontSize = 11.sp)
+                    Text("اطلاعات و نسخه‌ها: github.com/Abolfazlsoltan/BookWriter", color = Accent, fontSize = 10.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VocabularyFormatDialog(onDismiss: () -> Unit, onCopy: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("قالب فشردهٔ واژگان (TSV)") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("هر خط یک واژه است. ستون‌ها با کلید Tab از هم جدا می‌شوند؛ دو ستون اول اجباری و سه ستون بعدی اختیاری‌اند.", color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
+                Surface(color = SoftPanel, shape = RoundedCornerShape(12.dp)) {
+                    Text(
+                        "word\\tmeaning\\tIPA\\texample\\texample_fa\napple\\tسیب\\t/ˈæp.əl/\\tI eat an apple.\\tمن یک سیب می‌خورم.\nborrow\\tقرض گرفتن",
+                        color = Ink,
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        fontSize = 10.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+                Text("ترتیب ستون‌ها: واژهٔ انگلیسی، معنی فارسی، تلفظ IPA، مثال انگلیسی، ترجمهٔ مثال.", color = Muted, fontSize = 11.sp, lineHeight = 18.sp)
+                Text("فایل را با پسوند .tsv وارد کن، یا هنگام چسباندن متن گزینهٔ «ورودی واژگان TSV» را فعال کن.", color = Muted, fontSize = 11.sp, lineHeight = 18.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onCopy) { Icon(Icons.Default.ContentCopy, null); Spacer(Modifier.width(5.dp)); Text("کپی دستور برای AI") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("بستن") } }
+    )
 }
 
 @Composable
@@ -537,7 +913,7 @@ private fun PrintPage(
             }
         } }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF242044)), shape = RoundedCornerShape(20.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = SoftPanel), shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("خروجی کتاب", color = Accent, fontWeight = FontWeight.Bold)
                     Text(book.chapters.size.toString() + " فصل · " + book.blockCount + " بخش · " + book.wordCount + " واژه", color = Color.White, fontSize = 12.sp)
