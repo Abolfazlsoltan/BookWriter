@@ -216,6 +216,32 @@ object BookOperations {
         return chapter.copy(blocks = normalizedExisting + appended)
     }
 
+    /** Renumbers every vocabulary row in printed book order, across all chapters. */
+    fun renumberVocabularyEntries(book: BookDocument): BookDocument {
+        var nextNumber = 1
+        val chapters = book.chapters.map { chapter ->
+            chapter.copy(blocks = chapter.blocks.map { block ->
+                if (block.tableCells.size != 7) {
+                    block
+                } else {
+                    val cells = block.tableCells
+                    val renumbered = VocabularyEntry(
+                        number = nextNumber,
+                        english = cells[1],
+                        ipa = cells[2],
+                        persianPronunciation = cells[3],
+                        persianMeaning = cells[4],
+                        example = cells[5],
+                        exampleTranslation = cells[6]
+                    ).toTextBlock().copy(id = block.id)
+                    nextNumber++
+                    renumbered
+                }
+            })
+        }
+        return book.copy(chapters = chapters)
+    }
+
     fun normalizeForDuplicate(value: String): String {
         return Normalizer.normalize(value, Normalizer.Form.NFKC)
             .replace('ي', 'ی')
