@@ -109,26 +109,36 @@ fun BookWriterApp(activity: Activity) {
     }
 
     fun addVocabularyEntries(entries: List<VocabularyEntry>, categoryTitle: String? = null) {
-        val newBlocks = entries.map { it.toTextBlock() }
-        changeBook { current ->
-            val target = current.chapters.firstOrNull { it.id == selectedChapterId }
-            if (target == null) {
-                current.copy(chapters = current.chapters + BookChapter(title = categoryTitle ?: "واژگان", blocks = newBlocks))
-            } else if (categoryTitle != null && target.blocks.isNotEmpty()) {
-                val newChapter = BookChapter(title = categoryTitle, blocks = newBlocks)
-                selectedChapterId = newChapter.id
-                current.copy(chapters = current.chapters + newChapter)
-            } else {
-                current.copy(chapters = current.chapters.map { ch ->
-                    if (ch.id == selectedChapterId) {
-                        ch.copy(
-                            title = if (ch.blocks.isEmpty() && categoryTitle != null) categoryTitle else ch.title,
-                            blocks = ch.blocks + newBlocks
-                        )
-                    } else ch
-                })
-            }
+        if (entries.isEmpty()) return
+        val currentBook = books.firstOrNull { it.id == selectedBookId } ?: return
+        val normalizedCategory = categoryTitle?.trim()?.takeIf { it.isNotEmpty() }
+        val matchingCategory = normalizedCategory?.let { category ->
+            currentBook.chapters.firstOrNull { it.title.trim().equals(category, ignoreCase = true) }
         }
+        val selectedChapter = currentBook.chapters.firstOrNull { it.id == selectedChapterId }
+
+        val targetChapter = when {
+            matchingCategory != null -> matchingCategory
+            normalizedCategory != null && selectedChapter != null && selectedChapter.blocks.isEmpty() ->
+                selectedChapter.copy(title = normalizedCategory)
+            normalizedCategory != null -> BookChapter(title = normalizedCategory)
+            selectedChapter != null -> selectedChapter
+            else -> BookChapter(title = "واژگان")
+        }
+        val appendedChapter = BookOperations.appendVocabularyEntries(targetChapter, entries)
+        val chapterAlreadyExists = currentBook.chapters.any { it.id == targetChapter.id }
+
+        changeBook { current ->
+            val updatedChapters = if (chapterAlreadyExists) {
+                current.chapters.map { chapter ->
+                    if (chapter.id == targetChapter.id) appendedChapter else chapter
+                }
+            } else {
+                current.chapters + appendedChapter
+            }
+            current.copy(chapters = updatedChapters)
+        }
+        selectedChapterId = appendedChapter.id
     }
 
     suspend fun checkForUpdates(force: Boolean) {
@@ -1046,7 +1056,7 @@ private fun EditBlockDialog(initial: TextBlock, onDismiss: () -> Unit, onSave: (
                     Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Text("تمام هفت فیلد اجباری هستند.", color = Muted, fontSize = 11.sp)
+                    Text("هفت فیلد اجباری‌اند؛ شماره را برنامه به‌صورت خودکار تنظیم می‌کند.", color = Muted, fontSize = 11.sp)
                     cells.forEachIndexed { index, value ->
                         OutlinedTextField(
                             value = value,
@@ -1056,6 +1066,7 @@ private fun EditBlockDialog(initial: TextBlock, onDismiss: () -> Unit, onSave: (
                             },
                             label = { Text(VocabularyCodec.headers[index]) },
                             modifier = Modifier.fillMaxWidth(),
+                            enabled = index != 0,
                             singleLine = index != 5 && index != 6
                         )
                     }
