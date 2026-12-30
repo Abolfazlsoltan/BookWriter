@@ -88,4 +88,35 @@ class BookOperationsTest {
         assertEquals("She washes the grapes.", rows[3].tableCells[5])
     }
 
+    @Test
+    fun numberingContinuesAcrossChaptersInPrintedBookOrder() {
+        val fruit = VocabularyEntry(
+            number = 77, english = "apple", ipa = "/ˈæp.əl/", persianPronunciation = "اَپِل",
+            persianMeaning = "سیب", example = "I eat an apple.", exampleTranslation = "من یک سیب می‌خورم."
+        ).toTextBlock()
+        val otherFruit = VocabularyEntry(
+            number = 1, english = "mango", ipa = "/ˈmæŋɡoʊ/", persianPronunciation = "مَنگو",
+            persianMeaning = "انبه", example = "She peels the mango.", exampleTranslation = "او انبه را پوست می‌گیرد."
+        ).toTextBlock()
+        val animal = VocabularyEntry(
+            number = 1, english = "cat", ipa = "/kæt/", persianPronunciation = "کَت",
+            persianMeaning = "گربه", example = "The cat is sleeping.", exampleTranslation = "گربه خوابیده است."
+        ).toTextBlock()
+        val book = BookDocument(
+            title = "واژگان",
+            chapters = listOf(
+                BookChapter(title = "میوه‌ها", blocks = listOf(fruit, otherFruit)),
+                BookChapter(title = "حیوانات", blocks = listOf(animal))
+            )
+        )
+
+        val renumbered = BookOperations.renumberVocabularyEntries(book)
+        val numbers = renumbered.chapters.flatMap { chapter ->
+            chapter.blocks.filter { it.tableCells.size == 7 }.map { it.tableCells[0] }
+        }
+
+        assertEquals(listOf("1", "2", "3"), numbers)
+        assertEquals("1. apple", renumbered.chapters[0].blocks[0].title)
+        assertEquals("3. cat", renumbered.chapters[1].blocks[0].title)
+    }
 }
