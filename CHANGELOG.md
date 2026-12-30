@@ -2,9 +2,9 @@
 
 ## 0.3.1
 
-- Made vocabulary numbering application-managed: every imported batch is appended after existing entries in its category chapter, even when an AI restarts its input numbering at 1 or repeats serial values.
+- Made vocabulary numbering application-managed across the entire book: every import is renumbered in printed chapter order, even when an AI restarts its input numbering at 1 or repeats serial values.
 - Reuses an existing chapter with the same category title instead of creating duplicate category chapters on every import.
-- Renumbers existing vocabulary rows in chapter order to keep numbering continuous after removals or edits.
+- Renumbers all vocabulary rows across every chapter to keep the book-wide sequence continuous after imports, removals or edits.
 - Keeps the serial-number field visible but read-only during vocabulary editing.
 
 ## 0.3.0
