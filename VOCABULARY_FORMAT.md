@@ -20,7 +20,7 @@ The first line must contain these exact headers, separated by real Tab character
 شماره	English	IPA	تلفظ فارسی	معنی فارسی	Example	معنی مثال
 ~~~
 
-Every following non-empty line must contain exactly seven populated fields. The number column must contain a positive integer, but the AI may restart at 1 for every new batch or repeat source numbers. BookWriter automatically assigns the final continuous sequence within the matching category chapter. Empty cells, missing columns, Markdown tables, and incomplete rows are rejected during import.
+Every following non-empty line must contain exactly seven populated fields. The number column must contain a positive integer, but the AI may restart at 1 for every new batch or repeat source numbers. BookWriter automatically assigns the final continuous sequence across the entire book, following chapter and page order. Empty cells, missing columns, Markdown tables, and incomplete rows are rejected during import.
 
 ## Example
 
