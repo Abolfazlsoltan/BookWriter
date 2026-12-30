@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.1 — Minimal editorial UI
+
+- Redesigned the entire shell around whitespace, typography and quiet actions.
+- Home is now a focused workspace: active book title, one primary write action, and three quiet secondary actions.
+- Library is a clean list without heavy cards or icon blocks.
+- Top navigation is lighter, flush with the page background and uses a hairline separator.
+- Softened the paper-like palette (warm off-white, restrained teal, reduced visual noise).
+
 ## 0.5.0 — Workspace UI redesign
 
 - Moved primary navigation to the top of the app and removed the bottom navigation bar.
@@ -67,4 +75,3 @@
 - Initial native Android book-writing workspace.
 - Multi-book library, chapter and content-block editing, imports, duplicate cleanup, print layout, PDF preview and PDF/DOCX export.
 - Initial signed Android release.
-

@@ -2,6 +2,12 @@
 
 BookWriter is a native Android workspace for turning AI-generated material into structured, editable books and print-ready files.
 
+## Version 0.5.1
+
+- Minimal editorial redesign: large whitespace, typography-first home, quiet secondary actions, clean library list.
+- Lighter top navigation flush with the page background.
+- Softened paper palette and reduced visual chrome throughout.
+
 ## Version 0.5.0
 
 - Rebuilt the app navigation as a persistent top navigation bar; removed the bottom navigation.
@@ -32,19 +38,15 @@ BookWriter uses the same seven-column structure found in all supplied Word sampl
 
 The first TSV line must contain the exact headers in the exact order below. Every data row must have exactly seven non-empty fields and a positive integer in the number column. The number supplied by AI is only a placeholder: BookWriter automatically renumbers every entry in one continuous sequence across the entire book, following chapter and page order. Repeated numbering or restarting from 1 in a new AI response is accepted. Missing fields and incomplete rows are rejected.
 
-~~~tsv
+```tsv
 شماره	English	IPA	تلفظ فارسی	معنی فارسی	Example	معنی مثال
 1	mango	/ˈmæŋɡoʊ/	مَنگو	انبه	She peels the mango.	او انبه را پوست می‌گیرد.
 2	grapes	/ɡreɪps/	گرِیپس	انگور	She washes the grapes.	او انگورها را می‌شوید.
-~~~
+```
 
-The copied AI instruction includes the exact headers and requires every field. The importer also recognizes the original category heading before the table in the supplied DOCX samples. Imports with the same category title are appended to the existing chapter; new categories get their own chapter. The app—not the AI—assigns continuous numbering across the entire book, including when a new AI batch starts again at 1 or a new category chapter is added. Vocabulary entries remain structured and are exported as seven-column tables in both PDF and DOCX.
+## In-app updates
 
-See VOCABULARY_FORMAT.md and examples/vocabulary.tsv for the schema and sample input.
-
-## Update behavior and Android limits
-
-The app checks GitHub Releases on launch and when it returns to the foreground. Checks are throttled to once per 15 minutes unless the user requests a manual check.
+BookWriter checks GitHub Releases on launch and when it returns to the foreground. Checks are throttled to once per 15 minutes unless the user requests a manual check.
 
 Before opening the Android installer, the updater:
 - requires the APK's SHA-256 digest published by GitHub Releases to match;
