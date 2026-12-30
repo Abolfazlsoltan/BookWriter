@@ -15,10 +15,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +37,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -239,7 +246,7 @@ fun BookWriterApp(activity: Activity) {
         if (uri != null) scope.launch {
             try {
                 val file = File(context.cacheDir, "bookwriter-export.docx")
-                DocumentCodec.exportDocx(book, printSettings, file)
+                DocumentCodec.exportDocx(context, book, printSettings, file)
                 copyToUri(context, file, uri)
                 message = "فایل Word ذخیره شد."
             } catch (e: Exception) { message = "خطای Word: " + (e.message ?: "نامشخص") }
@@ -358,6 +365,13 @@ fun BookWriterApp(activity: Activity) {
                         onTogglePrintSettings = { showPrintSettings = !showPrintSettings },
                         onUpdateBook = { updated -> changeBook { updated } },
                         onChooseChapter = { selectedChapterId = it },
+                        onMoveChapter = { id, targetIndex ->
+                            changeBook { current ->
+                                BookOperations.renumberVocabularyEntries(
+                                    current.copy(chapters = BookOperations.moveChapterToIndex(current.chapters, id, targetIndex))
+                                )
+                            }
+                        },
                         onAddChapter = { showChapterDialog = true },
                         onRenameChapter = { id, name ->
                             changeBook { current -> current.copy(chapters = current.chapters.map { ch -> if (ch.id == id) ch.copy(title = name) else ch }) }
@@ -902,7 +916,7 @@ private fun EditorPage(
     book: BookDocument, chapterId: String, message: String,
     printSettings: PrintSettings, printSettingsExpanded: Boolean,
     onTogglePrintSettings: () -> Unit, onUpdateBook: (BookDocument) -> Unit,
-    onChooseChapter: (String) -> Unit, onAddChapter: () -> Unit,
+    onChooseChapter: (String) -> Unit, onMoveChapter: (String, Int) -> Unit, onAddChapter: () -> Unit,
     onRenameChapter: (String, String) -> Unit, onDeleteChapter: (String) -> Unit,
     onAddBlock: () -> Unit, onEditBlock: (TextBlock) -> Unit,
     onDelete: (String) -> Unit, onMove: (String, Int) -> Unit,
@@ -914,16 +928,44 @@ private fun EditorPage(
     val context = LocalContext.current
     val customTypeface = remember(printSettings.fontFamily) { FontLibrary.typeface(context, printSettings.fontFamily) }
     val previewFont = remember(customTypeface) { customTypeface?.let { FontFamily(it) } ?: FontFamily.Default }
+    val chaptersRowState = rememberLazyListState()
+    val blocksListState = rememberLazyListState()
+    var chaptersRowRootX by remember { mutableFloatStateOf(0f) }
+    var blocksListRootY by remember { mutableFloatStateOf(0f) }
+    var chapterAutoScrollDirection by remember { mutableIntStateOf(0) }
+    var blockAutoScrollDirection by remember { mutableIntStateOf(0) }
+    val currentChapters by rememberUpdatedState(book.chapters)
+    val currentMoveBlock by rememberUpdatedState(onMove)
+    val currentMoveChapter by rememberUpdatedState(onMoveChapter)
     var search by rememberSaveable { mutableStateOf("") }
     var showBookDetails by rememberSaveable { mutableStateOf(false) }
     var renamingChapter by remember { mutableStateOf<BookChapter?>(null) }
     var deletingChapter by remember { mutableStateOf<BookChapter?>(null) }
     val chapter = book.chapters.firstOrNull { it.id == chapterId } ?: book.chapters.firstOrNull()
+    val currentChapterBlocks by rememberUpdatedState(chapter?.blocks.orEmpty())
     val blocks = chapter?.blocks.orEmpty().filter {
         search.isBlank() || it.title.contains(search, true) || it.body.contains(search, true)
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+    LaunchedEffect(chapterAutoScrollDirection) {
+        while (chapterAutoScrollDirection != 0) {
+            chaptersRowState.scrollBy(chapterAutoScrollDirection * 16f)
+            delay(16)
+        }
+    }
+    LaunchedEffect(blockAutoScrollDirection) {
+        while (blockAutoScrollDirection != 0) {
+            blocksListState.scrollBy(blockAutoScrollDirection * 18f)
+            delay(16)
+        }
+    }
+
+    LazyColumn(
+        Modifier.fillMaxSize().onGloballyPositioned { blocksListRootY = it.positionInRoot().y },
+        state = blocksListState,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(11.dp)
+    ) {
         item {
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -958,11 +1000,56 @@ private fun EditorPage(
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = onAddChapter) { Icon(Icons.Default.Add, null); Text("فصل جدید") }
                     }
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        items(book.chapters, key = { it.id }) { ch ->
-                            FilterChip(ch.id == chapterId, { onChooseChapter(ch.id) }, label = { Text(ch.title.ifBlank { "فصل بدون نام" }, maxLines = 1) })
+                    LazyRow(
+                        state = chaptersRowState,
+                        modifier = Modifier.fillMaxWidth().onGloballyPositioned { chaptersRowRootX = it.positionInRoot().x },
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        items(book.chapters, key = { "chapter:${it.id}" }) { ch ->
+                            var handleRootX by remember(ch.id) { mutableFloatStateOf(0f) }
+                            var dragPointerX by remember(ch.id) { mutableFloatStateOf(0f) }
+                            var lastTargetId by remember(ch.id) { mutableStateOf("") }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                FilterChip(
+                                    selected = ch.id == chapterId,
+                                    onClick = { onChooseChapter(ch.id) },
+                                    label = { Text(ch.title.ifBlank { "فصل بدون نام" }, maxLines = 1) }
+                                )
+                                ReorderDragHandle(
+                                    horizontal = true,
+                                    modifier = Modifier.onGloballyPositioned { handleRootX = it.positionInRoot().x },
+                                    onDragStart = { local ->
+                                        dragPointerX = handleRootX - chaptersRowRootX + local.x
+                                        lastTargetId = ""
+                                    },
+                                    onDrag = { delta ->
+                                        dragPointerX += delta
+                                        val chapterLayout = chaptersRowState.layoutInfo
+                                        chapterAutoScrollDirection = when {
+                                            dragPointerX < chapterLayout.viewportStartOffset + 52f -> -1
+                                            dragPointerX > chapterLayout.viewportEndOffset - 52f -> 1
+                                            else -> 0
+                                        }
+                                        val targetInfo = chapterLayout.visibleItemsInfo.firstOrNull { info ->
+                                            val key = info.key as? String ?: ""
+                                            key.startsWith("chapter:") &&
+                                                dragPointerX >= info.offset.toFloat() &&
+                                                dragPointerX <= (info.offset + info.size).toFloat()
+                                        }
+                                        val targetId = (targetInfo?.key as? String)?.removePrefix("chapter:")
+                                        if (targetId != null && targetId != ch.id && targetId != lastTargetId) {
+                                            val from = currentChapters.indexOfFirst { it.id == ch.id }
+                                            val to = currentChapters.indexOfFirst { it.id == targetId }
+                                            if (from >= 0 && to >= 0 && from != to) currentMoveChapter(ch.id, to)
+                                            lastTargetId = targetId
+                                        }
+                                    },
+                                    onDragEnd = { lastTargetId = ""; chapterAutoScrollDirection = 0 }
+                                )
+                            }
                         }
                     }
+                    Text("برای تغییر ترتیب فصل‌ها، دستگیرهٔ کنار هر فصل را نگه دار و به چپ یا راست بکش.", color = Muted, fontSize = 10.sp)
                     if (chapter != null) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             OutlinedButton(onClick = { renamingChapter = chapter }, modifier = Modifier.weight(1f)) {
@@ -1003,7 +1090,12 @@ private fun EditorPage(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(chapter?.title ?: "فصل", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text("محتوای این فصل به ترتیب زیر در کتاب قرار می‌گیرد.", color = Muted, fontSize = 10.sp)
+                    Text(
+                if (search.isBlank()) "برای جابه‌جایی، دستگیرهٔ کنار هر بخش را نگه دار و بکش."
+                else "برای جابه‌جایی، عبارت جست‌وجو را پاک کن.",
+                color = Muted,
+                fontSize = 10.sp
+            )
                 }
                 FilledTonalButton(onClick = onAddBlock) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("بخش تازه") }
             }
@@ -1025,7 +1117,7 @@ private fun EditorPage(
                 }
             }
         }
-        items(blocks, key = { it.id }) { block ->
+        items(blocks, key = { "block:${it.id}" }) { block ->
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) {
                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1036,6 +1128,42 @@ private fun EditorPage(
                         Spacer(Modifier.width(8.dp))
                         Text(block.title.ifBlank { "بخش بدون عنوان" }, color = Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Text((if (block.tableCells.size == 7) 1 else block.body.trim().split(Regex("\\s+")).count { it.isNotBlank() }).toString() + " واژه", color = Accent, fontSize = 10.sp)
+                        if (search.isBlank()) {
+                            var handleRootY by remember(block.id) { mutableFloatStateOf(0f) }
+                            var dragPointerY by remember(block.id) { mutableFloatStateOf(0f) }
+                            var lastTargetId by remember(block.id) { mutableStateOf("") }
+                            ReorderDragHandle(
+                                horizontal = false,
+                                modifier = Modifier.onGloballyPositioned { handleRootY = it.positionInRoot().y },
+                                onDragStart = { local ->
+                                    dragPointerY = handleRootY - blocksListRootY + local.y
+                                    lastTargetId = ""
+                                },
+                                onDrag = { delta ->
+                                    dragPointerY += delta
+                                    val blockLayout = blocksListState.layoutInfo
+                                    blockAutoScrollDirection = when {
+                                        dragPointerY < blockLayout.viewportStartOffset + 64f -> -1
+                                        dragPointerY > blockLayout.viewportEndOffset - 64f -> 1
+                                        else -> 0
+                                    }
+                                    val targetInfo = blockLayout.visibleItemsInfo.firstOrNull { info ->
+                                        val key = info.key as? String ?: ""
+                                        key.startsWith("block:") &&
+                                            dragPointerY >= info.offset.toFloat() &&
+                                            dragPointerY <= (info.offset + info.size).toFloat()
+                                    }
+                                    val targetId = (targetInfo?.key as? String)?.removePrefix("block:")
+                                    if (targetId != null && targetId != block.id && targetId != lastTargetId) {
+                                        val from = currentChapterBlocks.indexOfFirst { it.id == block.id }
+                                        val to = currentChapterBlocks.indexOfFirst { it.id == targetId }
+                                        if (from >= 0 && to >= 0 && from != to) currentMoveBlock(block.id, to - from)
+                                        lastTargetId = targetId
+                                    }
+                                },
+                                onDragEnd = { lastTargetId = ""; blockAutoScrollDirection = 0 }
+                            )
+                        }
                     }
                     if (block.body.isNotBlank()) {
                         Text(
@@ -1173,6 +1301,38 @@ private fun EditorPage(
             dismissButton = { TextButton(onClick = { deletingChapter = null }) { Text("انصراف") } }
         )
     }
+}
+
+@Composable
+private fun ReorderDragHandle(
+    horizontal: Boolean,
+    modifier: Modifier = Modifier,
+    onDragStart: (Offset) -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit
+) {
+    val latestStart by rememberUpdatedState(onDragStart)
+    val latestDrag by rememberUpdatedState(onDrag)
+    val latestEnd by rememberUpdatedState(onDragEnd)
+    Icon(
+        imageVector = Icons.Default.DragIndicator,
+        contentDescription = "برای جابه‌جایی نگه دار و بکش",
+        tint = Accent,
+        modifier = modifier
+            .padding(start = 2.dp, end = 2.dp)
+            .size(30.dp)
+            .pointerInput(horizontal) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { latestStart(it) },
+                    onDragEnd = { latestEnd() },
+                    onDragCancel = { latestEnd() },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        latestDrag(if (horizontal) amount.x else amount.y)
+                    }
+                )
+            }
+    )
 }
 
 @Composable

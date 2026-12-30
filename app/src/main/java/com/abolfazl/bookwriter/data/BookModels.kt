@@ -288,6 +288,27 @@ object BookOperations {
         return book.copy(chapters = chapters)
     }
 
+    /** Move a chapter to its new zero-based position. */
+    fun moveChapterToIndex(chapters: List<BookChapter>, chapterId: String, targetIndex: Int): List<BookChapter> {
+        val sourceIndex = chapters.indexOfFirst { it.id == chapterId }
+        if (sourceIndex < 0 || targetIndex !in chapters.indices || sourceIndex == targetIndex) return chapters
+        return chapters.toMutableList().apply {
+            val item = removeAt(sourceIndex)
+            add(targetIndex, item)
+        }
+    }
+
+    /** Move a content block to its new zero-based position within its chapter. */
+    fun moveBlockToIndex(chapter: BookChapter, blockId: String, targetIndex: Int): BookChapter {
+        val sourceIndex = chapter.blocks.indexOfFirst { it.id == blockId }
+        if (sourceIndex < 0 || targetIndex !in chapter.blocks.indices || sourceIndex == targetIndex) return chapter
+        val updated = chapter.blocks.toMutableList().apply {
+            val item = removeAt(sourceIndex)
+            add(targetIndex, item)
+        }
+        return chapter.copy(blocks = updated)
+    }
+
     /** Append text to one existing prose block without changing any other block. */
     fun appendTextToBlock(chapter: BookChapter, blockId: String, text: String): BookChapter {
         if (text.isBlank()) return chapter

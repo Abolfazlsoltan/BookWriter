@@ -120,6 +120,44 @@ class BookOperationsTest {
         assertEquals("3. cat", renumbered.chapters[1].blocks[0].title)
     }
     @Test
+    fun docxFontObfuscationUsesReversedGuidBytesAndIsReversible() {
+        val key = java.util.UUID.fromString("001B70DC-AA60-4AD5-90EC-18A0948E1EAE")
+        val source = ByteArray(64) { it.toByte() }
+        val encoded = DocxFontEmbedding.obfuscate(source, key)
+
+        val expectedKey = byteArrayOf(
+            0xAE.toByte(), 0x1E, 0x8E.toByte(), 0x94.toByte(),
+            0xA0.toByte(), 0x18, 0xEC.toByte(), 0x90.toByte(),
+            0xD5.toByte(), 0x4A, 0x60, 0xAA.toByte(),
+            0xDC.toByte(), 0x70, 0x1B, 0x00
+        )
+        for (index in 0 until 32) {
+            assertEquals(
+                (source[index].toInt() xor (expectedKey[index % 16].toInt() and 0xFF)).toByte(),
+                encoded[index]
+            )
+        }
+        for (index in 32 until source.size) assertEquals(source[index], encoded[index])
+        assertEquals(true, source.contentEquals(DocxFontEmbedding.obfuscate(encoded, key)))
+    }
+
+    @Test
+    fun chapterAndBlockCanBeMovedToExactPositionsWithoutLosingContent() {
+        val firstBlock = TextBlock(title = "first", body = "one")
+        val secondBlock = TextBlock(title = "second", body = "two")
+        val firstChapter = BookChapter(title = "first", blocks = listOf(firstBlock, secondBlock))
+        val secondChapter = BookChapter(title = "second", blocks = listOf(TextBlock(title = "third", body = "three")))
+
+        val movedChapters = BookOperations.moveChapterToIndex(listOf(firstChapter, secondChapter), secondChapter.id, 0)
+        assertEquals(listOf(secondChapter.id, firstChapter.id), movedChapters.map { it.id })
+
+        val movedChapter = BookOperations.moveBlockToIndex(firstChapter, firstBlock.id, 1)
+        assertEquals(listOf(secondBlock.id, firstBlock.id), movedChapter.blocks.map { it.id })
+        assertEquals("one", movedChapter.blocks[1].body)
+        assertEquals(firstChapter, BookOperations.moveBlockToIndex(firstChapter, "missing", 1))
+    }
+
+    @Test
     fun appendingTextExtendsOnlyTheSelectedProseBlockAndPreservesExistingText() {
         val first = TextBlock(title = "Part 1", body = "Original paragraph")
         val second = TextBlock(title = "Part 2", body = "Keep this unchanged")

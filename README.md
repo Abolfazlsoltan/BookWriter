@@ -2,19 +2,14 @@
 
 BookWriter is a native Android workspace for turning AI-generated material into structured, editable books and print-ready files.
 
-## Version 0.4.0
+## Version 0.4.1
 
-- Unified book editor: text editing, book metadata, typography, page layout, print preview and export are now managed in one workspace.
-- Clear, labelled controls for adding, extending, editing, reordering and deleting text blocks and chapters.
-- Append pasted text to an existing text block without replacing its current contents.
-- Book title, subtitle and chapter headings can be hidden from print output, aligned and assigned independent colors.
-- Global typography settings and per-block size, color and alignment controls.
-- On-demand font downloads: Vazirmatn, Noto Naskh Arabic, Noto Sans Arabic, Noto Kufi Arabic and Roboto; each selected font is saved locally with its SIL Open Font License text.
-- Table themes for vocabulary exports: classic, minimal and warm.
-- Higher-contrast editorial colors and clearer labels across the main screens.
-- Existing books remain compatible; newly added formatting fields load with safe defaults.
-- PDF preview, PDF export and editable DOCX export share the updated formatting rules.
-- Existing seven-column vocabulary structure and continuous book-wide numbering are preserved.
+- Drag-and-drop reordering for chapters and content blocks using dedicated long-press handles, with edge auto-scroll for long lists.
+- Exact-position reorder operations preserve item IDs and content; vocabulary serials are recalculated after chapter or block moves.
+- Downloaded, selected fonts are embedded in DOCX as standards-compliant obfuscated OpenType font parts and referenced through the Word font table.
+- The DOCX archive includes the original SIL Open Font License text for each embedded font.
+- Existing up/down controls remain available as an alternative to drag-and-drop.
+- Existing book files and the 0.4.0 update path remain compatible.
 
 ## Exact sample-matching vocabulary format
 
@@ -69,9 +64,9 @@ The repository Actions secret BOOKWRITER_SIGNING_CONFIG contains the permanent p
 - PDF import extracts selectable text only; scanned/image-only pages are not OCR-processed.
 - DOCX import extracts text and represents table cell boundaries as tabs. It does not preserve the source document's complete Word formatting.
 - DOCX export is editable; PDF is the print-layout output.
-- Downloaded fonts are used directly for PDF rendering. DOCX exports store font family names, so the receiving device may substitute a font if that family is not installed there.
+- Downloaded fonts are used directly for PDF rendering and embedded in DOCX exports when selected and present on the device. DOCX font parts use the WordprocessingML embedding format; the corresponding OFL license text is included in the archive.
 - Duplicate cleanup is normalized exact-line matching, not semantic duplicate detection.
-- Chapter and block order currently uses clearly labelled up/down controls rather than drag-and-drop.
+- Drag-and-drop ordering is supported through long-press handles with edge auto-scroll; up/down controls remain as an alternative.
 - Image-heavy layouts, footnotes, automatic table of contents, cloud sync and shared collaboration remain future work.
 
 ## Data and privacy

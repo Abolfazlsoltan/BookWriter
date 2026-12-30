@@ -24,6 +24,7 @@ import java.io.InputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import java.util.UUID
 import kotlin.math.roundToInt
 
 object DocumentCodec {
@@ -334,10 +335,42 @@ object DocumentCodec {
             } finally { document.close() }
         }
 
-    suspend fun exportDocx(book: BookDocument, settings: PrintSettings, target: File) =
+    private data class EmbeddedFontAsset(
+        val id: String,
+        val familyName: String,
+        val guid: UUID,
+        val bytes: ByteArray,
+        val licenseText: String
+    )
+
+    suspend fun exportDocx(context: Context, book: BookDocument, settings: PrintSettings, target: File) =
         withContext(Dispatchers.IO) {
             target.parentFile?.mkdirs()
             ZipOutputStream(target.outputStream().buffered()).use { zip ->
+                val requestedFontFamilies = (listOf(settings.fontFamily) + book.chapters.flatMap { chapter ->
+                    chapter.blocks.map { it.fontFamily }
+                }).filter { it.startsWith("font:") }.distinct()
+                val embeddedFonts = requestedFontFamilies.mapNotNull { family ->
+                    val font = FontLibrary.catalog.firstOrNull { "font:" + it.id == family } ?: return@mapNotNull null
+                    if (!FontLibrary.isDownloaded(context, font.id)) return@mapNotNull null
+                    val fontFile = FontLibrary.file(context, font.id)
+                    val licenseFile = FontLibrary.licenseFile(context, font.id)
+                    val bytes = fontFile.readBytes()
+                    require(bytes.size >= 32) { "فایل فونت ${font.name} ناقص است." }
+                    val header = bytes.copyOfRange(0, 4)
+                    require(header.contentEquals(byteArrayOf(0, 1, 0, 0)) || header.contentEquals("OTTO".toByteArray())) {
+                        "فرمت فونت ${font.name} برای تعبیه در Word پشتیبانی نمی‌شود."
+                    }
+                    require(FontLibrary.typeface(context, family) != null) { "فایل فونت ${font.name} قابل خواندن نیست." }
+                    EmbeddedFontAsset(font.id, font.wordFamily, UUID.randomUUID(), bytes, licenseFile.readText(Charsets.UTF_8))
+                }
+                val fontContentTypes = if (embeddedFonts.isNotEmpty()) {
+                    """<Default Extension="odttf" ContentType="application/vnd.openxmlformats-officedocument.obfuscatedFont"/>
+<Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>"""
+                } else ""
+                val fontTableDocumentRelationship = if (embeddedFonts.isNotEmpty()) {
+                    """<Relationship Id="rIdFontTable" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable" Target="fontTable.xml"/>"""
+                } else ""
                 fun entry(name: String, value: String) {
                     zip.putNextEntry(ZipEntry(name))
                     zip.write(value.toByteArray(Charsets.UTF_8))
@@ -347,8 +380,10 @@ object DocumentCodec {
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
 <Default Extension="xml" ContentType="application/xml"/>
+<Default Extension="txt" ContentType="text/plain"/>
 <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
 <Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>
+$fontContentTypes
 </Types>""")
                 entry("_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -357,6 +392,7 @@ object DocumentCodec {
                 entry("word/_rels/document.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+$fontTableDocumentRelationship
 </Relationships>""")
 
                 val fontName = FontLibrary.wordFamily(settings.fontFamily)
@@ -477,6 +513,33 @@ object DocumentCodec {
                         }
                     }
                 }
+                if (embeddedFonts.isNotEmpty()) {
+                    val fontEntries = embeddedFonts.mapIndexed { index, font ->
+                        val relationshipId = "rIdFont" + (index + 1)
+                        """<w:font w:name="${xmlEscape(font.familyName)}"><w:embedRegular r:id="$relationshipId" w:fontKey="{${font.guid}}"/></w:font>"""
+                    }.joinToString("")
+                    entry("word/fontTable.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:fonts xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">$fontEntries</w:fonts>""")
+
+                    val fontRelationships = embeddedFonts.mapIndexed { index, _ ->
+                        val relationshipId = "rIdFont" + (index + 1)
+                        """<Relationship Id="$relationshipId" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/font" Target="fonts/font${index + 1}.odttf"/>"""
+                    }.joinToString("")
+                    entry("word/_rels/fontTable.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">$fontRelationships</Relationships>""")
+
+                    embeddedFonts.forEachIndexed { index, font ->
+                        zip.putNextEntry(ZipEntry("word/fonts/font${index + 1}.odttf"))
+                        zip.write(DocxFontEmbedding.obfuscate(font.bytes, font.guid))
+                        zip.closeEntry()
+                    }
+
+                    val licenseBundle = embeddedFonts.joinToString("\n\n") { font ->
+                        "===== ${font.familyName} (${font.id}) — SIL Open Font License =====\n" + font.licenseText
+                    }
+                    entry("FONT_LICENSES.txt", licenseBundle)
+                }
+
                 val section = """<w:sectPr><w:pgSz w:w="$width" w:h="$height"/><w:pgMar w:top="$margin" w:right="$margin" w:bottom="$margin" w:left="$margin" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>"""
                 entry("word/document.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>$body$section</w:body></w:document>""")

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.1 — Drag ordering and embedded DOCX fonts
+
+- Added long-press drag-and-drop reordering for chapters and content blocks.
+- Added edge auto-scroll while dragging through long chapter and block lists.
+- Persisted precise reorder operations through the book model and kept book-wide vocabulary numbering consistent.
+- Embedded downloaded custom fonts in DOCX using WordprocessingML font-table relationships, obfuscated font parts and GUID keys.
+- Included the matching SIL Open Font License texts inside DOCX archives containing embedded fonts.
+- Kept the up/down reorder buttons as an accessible alternative.
+
 ## 0.4.0 — Unified editor and print workspace
 
 - Replaced separate editing and print tabs with one editor workspace and expandable print/layout controls.

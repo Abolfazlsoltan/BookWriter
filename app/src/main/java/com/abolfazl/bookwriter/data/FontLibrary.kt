@@ -71,7 +71,7 @@ object FontLibrary {
     fun file(context: Context, id: String): File =
         File(File(context.filesDir, "fonts"), "$id.ttf")
 
-    private fun licenseFile(context: Context, id: String): File =
+    fun licenseFile(context: Context, id: String): File =
         File(File(context.filesDir, "fonts"), "$id.OFL.txt")
 
     fun isDownloaded(context: Context, id: String): Boolean {
