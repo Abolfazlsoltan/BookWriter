@@ -22,6 +22,7 @@ object VocabularyCodec {
     /** Headerless TSV: word, Persian meaning, IPA, example, example translation. */
     fun parseTsv(source: String): List<VocabularyEntry> {
         val entries = mutableListOf<VocabularyEntry>()
+        var firstContentRow = true
         source.replace("\r\n", "\n").replace('\r', '\n').lines().forEachIndexed { index, raw ->
             val line = raw.trimEnd()
             if (line.isBlank() || line.trimStart().startsWith("#")) return@forEachIndexed
