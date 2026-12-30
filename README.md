@@ -2,7 +2,7 @@
 
 BookWriter is a native Android workspace for turning AI-generated material into structured, editable books and print-ready files.
 
-## Version 0.3.0
+## Version 0.3.1
 
 - Local library with multiple books, chapters and editable content blocks.
 - Paste long AI responses directly into the app.
@@ -22,7 +22,7 @@ BookWriter is a native Android workspace for turning AI-generated material into 
 
 BookWriter uses the same seven-column structure found in all supplied Word sample files. **All seven columns are mandatory for every entry**:
 
-1. شماره — positive integer, starting at 1 and increasing continuously
+1. شماره — positive integer; the app assigns the final continuous number automatically
 2. English — English word or phrase
 3. IPA — IPA transcription
 4. تلفظ فارسی — Persian-script pronunciation guide
@@ -30,7 +30,7 @@ BookWriter uses the same seven-column structure found in all supplied Word sampl
 6. Example — complete English example sentence
 7. معنی مثال — Persian translation of that same example
 
-The first TSV line must contain the exact headers in the exact order below. Every data row must have exactly seven non-empty fields. Missing fields, skipped numbers, and incomplete rows are rejected.
+The first TSV line must contain the exact headers in the exact order below. Every data row must have exactly seven non-empty fields and a positive integer in the number column. The number supplied by AI is only a placeholder: BookWriter automatically renumbers every entry in sequence within its category chapter. Repeated numbering or restarting from 1 in a new AI response is accepted. Missing fields and incomplete rows are rejected.
 
 ~~~tsv
 شماره	English	IPA	تلفظ فارسی	معنی فارسی	Example	معنی مثال
@@ -38,7 +38,7 @@ The first TSV line must contain the exact headers in the exact order below. Ever
 2	grapes	/ɡreɪps/	گرِیپس	انگور	She washes the grapes.	او انگورها را می‌شوید.
 ~~~
 
-The copied AI instruction includes the exact headers and requires every field. The importer also recognizes the original category heading before the table in the supplied DOCX samples; when several category files are imported, each category is put in its own chapter. Vocabulary entries remain structured and are exported as seven-column tables in both PDF and DOCX.
+The copied AI instruction includes the exact headers and requires every field. The importer also recognizes the original category heading before the table in the supplied DOCX samples. Imports with the same category title are appended to the existing chapter; new categories get their own chapter. The app—not the AI—assigns continuous numbering within each chapter, including when a new AI batch starts again at 1. Vocabulary entries remain structured and are exported as seven-column tables in both PDF and DOCX.
 
 See VOCABULARY_FORMAT.md and examples/vocabulary.tsv for the schema and sample input.
 
