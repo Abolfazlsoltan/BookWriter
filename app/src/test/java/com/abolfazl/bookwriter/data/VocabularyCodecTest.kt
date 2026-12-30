@@ -2,6 +2,7 @@ package com.abolfazl.bookwriter.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VocabularyCodecTest {
@@ -56,6 +57,15 @@ class VocabularyCodecTest {
         assertThrows(IllegalArgumentException::class.java) {
             VocabularyCodec.parseTsv(header + "\n0\tmango\t/ˈmæŋɡoʊ/\tمَنگو\tانبه\tShe peels the mango.\tاو انبه را پوست می‌گیرد.")
         }
+    }
+
+    @Test
+    fun recognizesOriginalWordSampleCategoryHeadingBeforeItsTable() {
+        val source = "میوه‌ها\\n" + header + "\\n" +
+            "1\\tmango\\t/ˈmæŋɡoʊ/\\tمَنگو\\tانبه\\tShe peels the mango.\\tاو انبه را پوست می‌گیرد."
+        assertTrue(VocabularyCodec.hasHeader(source))
+        assertEquals("میوه‌ها", VocabularyCodec.categoryTitle(source))
+        assertEquals(1, VocabularyCodec.parseTsv(source).size)
     }
 
     @Test
