@@ -116,6 +116,7 @@ fun BookWriterApp(activity: Activity) {
 
     suspend fun checkForUpdates(force: Boolean) {
         val now = System.currentTimeMillis()
+        if (updateChecking) return
         if (!force && now - lastUpdateCheck < 15 * 60 * 1000L) return
         updateChecking = true
         val found = withContext(Dispatchers.IO) {
