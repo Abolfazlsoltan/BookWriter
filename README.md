@@ -2,12 +2,13 @@
 
 BookWriter is a native Android workspace for turning AI-generated material into structured, editable books and print-ready files.
 
-## Version 0.2.0
+## Version 0.3.0
 
 - Local library with multiple books, chapters and editable content blocks.
 - Paste long AI responses directly into the app.
 - Import TXT, Markdown, CSV, TSV, DOCX and selectable-text PDF.
-- Compact TSV vocabulary input with word, Persian meaning, IPA, example and example translation fields.
+- Exact seven-column vocabulary schema matching the supplied Word samples: number, English, IPA, Persian pronunciation, Persian meaning, English example and Persian example translation.
+- Direct import of the original category-labelled Word sample files; detected tables become real seven-column tables in PDF and editable DOCX exports.
 - Edit, add, remove, search and reorder chapters and content blocks.
 - Detect and remove exact repeated lines across a book.
 - Print controls for A4/A5/B5, font family, size, margins, line spacing, RTL/LTR, page numbers and chapter page breaks.
@@ -17,40 +18,29 @@ BookWriter is a native Android workspace for turning AI-generated material into 
 - Update integrity checks: GitHub SHA-256 asset digest, package ID, higher version code and installed-app signing certificate match before Android's installer is opened.
 - Refreshed light editorial interface and custom application icon.
 
-## Compact AI vocabulary format
+## Exact sample-matching vocabulary format
 
-Use headerless TSV (tab-separated values), not JSON. One line is one vocabulary item; no braces, key names, quotes, numbering or column header are needed.
+BookWriter uses the same seven-column structure found in all supplied Word sample files. **All seven columns are mandatory for every entry**:
 
-Column order:
-1. English word — required
-2. Persian meaning — required
-3. IPA pronunciation — optional
-4. English example — optional
-5. Persian example translation — optional
+1. شماره — positive integer, starting at 1 and increasing continuously
+2. English — English word or phrase
+3. IPA — IPA transcription
+4. تلفظ فارسی — Persian-script pronunciation guide
+5. معنی فارسی — Persian meaning
+6. Example — complete English example sentence
+7. معنی مثال — Persian translation of that same example
 
-Example (tabs separate the columns):
-
-~~~tsv
-apple	سیب	/ˈæp.əl/	I eat an apple.	من یک سیب می‌خورم.
-borrow	قرض گرفتن
-~~~
-
-The two required columns are enough. Keep optional empty columns only when later columns are needed, for example:
+The first TSV line must contain the exact headers in the exact order below. Every data row must have exactly seven non-empty fields. Missing fields, skipped numbers, and incomplete rows are rejected.
 
 ~~~tsv
-set	مجموعه		A set of keys.	یک دسته کلید
+شماره	English	IPA	تلفظ فارسی	معنی فارسی	Example	معنی مثال
+1	mango	/ˈmæŋɡoʊ/	مَنگو	انبه	She peels the mango.	او انبه را پوست می‌گیرد.
+2	grapes	/ɡreɪps/	گرِیپس	انگور	She washes the grapes.	او انگورها را می‌شوید.
 ~~~
 
-The app imports .tsv files directly. When pasting into the app, enable «ورودی واژگان TSV». A vocabulary row becomes one editable entry in the selected chapter.
+The copied AI instruction includes the exact headers and requires every field. The importer also recognizes the original category heading before the table in the supplied DOCX samples; when several category files are imported, each category is put in its own chapter. Vocabulary entries remain structured and are exported as seven-column tables in both PDF and DOCX.
 
-The in-app compact vocabulary guide can copy this instruction for an AI model:
-
-~~~text
-هر خط یک واژه باشد و ستون‌ها با Tab جدا شوند. سربرگ ننویس.
-ترتیب ستون‌ها: واژه انگلیسی، معنی فارسی، IPA، مثال انگلیسی، ترجمه مثال.
-فقط دو ستون اول اجباری‌اند؛ ستون‌های بعدی را در صورت نداشتن خالی بگذار.
-هیچ توضیح یا شماره‌گذاری اضافه نکن.
-~~~
+See VOCABULARY_FORMAT.md and examples/vocabulary.tsv for the schema and sample input.
 
 ## Update behavior and Android limits
 
