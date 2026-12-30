@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0 — Workspace UI redesign
+
+- Moved primary navigation to the top of the app and removed the bottom navigation bar.
+- Rebuilt the home dashboard and library cards with clearer information hierarchy and fewer always-visible controls.
+- Redesigned the editor around a compact book header, chapter strip and focused content list.
+- Moved chapter and block management actions into contextual overflow menus.
+- Consolidated add-block, paste and file import into one floating action menu.
+- Kept chapter/block drag reordering, editing, import, print settings, preview and PDF/DOCX export workflows available.
+
 ## 0.4.1 — Drag ordering and embedded DOCX fonts
 
 - Added long-press drag-and-drop reordering for chapters and content blocks.
