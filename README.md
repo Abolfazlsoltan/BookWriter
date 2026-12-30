@@ -2,7 +2,14 @@
 
 BookWriter is a native Android workspace for turning AI-generated material into structured, editable books and print-ready files.
 
-## Version 0.4.1
+## Version 0.5.0
+
+- Rebuilt the app navigation as a persistent top navigation bar; removed the bottom navigation.
+- Reorganized the editor around the book, chapter strip and content list, moving secondary actions into contextual menus.
+- Replaced repeated block action buttons with per-block overflow menus and a single floating add-content action.
+- Simplified the home dashboard and book library while preserving existing editing, import, reorder, layout and export workflows.
+
+## Previous version 0.4.1
 
 - Drag-and-drop reordering for chapters and content blocks using dedicated long-press handles, with edge auto-scroll for long lists.
 - Exact-position reorder operations preserve item IDs and content; vocabulary serials are recalculated after chapter or block moves.
