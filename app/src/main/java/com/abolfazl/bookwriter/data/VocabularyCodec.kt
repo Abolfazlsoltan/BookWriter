@@ -27,7 +27,7 @@ data class VocabularyEntry(
 object VocabularyCodec {
     val headers = listOf("شماره", "English", "IPA", "تلفظ فارسی", "معنی فارسی", "Example", "معنی مثال")
 
-    /** Strict seven-column TSV matching the supplied Word samples. Header row is mandatory. */
+    /** Seven-column TSV matching the supplied Word samples. Header row is mandatory; numbering is reassigned on import. */
     fun parseTsv(source: String): List<VocabularyEntry> {
         val lines = source.replace("\r\n", "\n").replace('\r', '\n')
             .lines()
@@ -42,9 +42,7 @@ object VocabularyCodec {
         require(headerIndex in 0..1) {
             "سرستون‌های هفت‌گانهٔ نمونه پیدا نشدند. ترتیب لازم: " + headers.joinToString(" | ")
         }
-        val headerLine = lines[headerIndex]
         val entries = mutableListOf<VocabularyEntry>()
-        var expectedNumber = 1
         lines.drop(headerIndex + 1).forEach { (lineNumber, raw) ->
             val values = raw.split('\t', ignoreCase = false, limit = 8).map { it.trim() }
             require(values.size == 7) {
@@ -58,10 +56,7 @@ object VocabularyCodec {
             require(number != null && number > 0) {
                 "شمارهٔ خط " + lineNumber + " باید یک عدد صحیح مثبت باشد."
             }
-            require(number == expectedNumber) {
-                "شماره‌گذاری باید از ۱ شروع شود و پیوسته ادامه یابد؛ در خط " + lineNumber +
-                    " عدد " + expectedNumber + " انتظار می‌رفت."
-            }
+            // Source numbering is only a required placeholder. The app assigns final book numbers.
             entries += VocabularyEntry(
                 number = number,
                 english = values[1],
@@ -71,7 +66,6 @@ object VocabularyCodec {
                 example = values[5],
                 exampleTranslation = values[6]
             )
-            expectedNumber++
         }
         require(entries.isNotEmpty()) { "بعد از سرستون‌ها هیچ مدخل واژگانی وجود ندارد." }
         return entries
@@ -106,7 +100,7 @@ ${headers.joinToString(" | ")}
 هر هفت ستون برای تک‌تک واژه‌ها اجباری است؛ هیچ مقدار یا ستونی را خالی نگذار:
 ۱) شماره، ۲) متن انگلیسی، ۳) آوانگاری IPA، ۴) تلفظ فارسی، ۵) معنی فارسی،
 ۶) مثال کامل انگلیسی، ۷) ترجمهٔ فارسی همان مثال.
-شماره‌گذاری را از ۱ آغاز کن و برای هر ردیف یکی افزایش بده.
+شماره را برای این خروجی از ۱ آغاز کن؛ ممکن است این یک دستهٔ تازه از واژه‌ها باشد. برنامه هنگام ورود، همهٔ شماره‌ها را متناسب با ادامهٔ کتاب دوباره تنظیم می‌کند.
 فقط TSV خام خروجی بده؛ بدون توضیح، فهرست Markdown، جدول Markdown یا حصار کد.
 قالب دقیق نمونه:
 ${exampleTemplate()}
