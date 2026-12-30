@@ -24,7 +24,7 @@ The first version includes:
 - Compile SDK: Android 37.1.
 - Java: 17.
 - Gradle: 9.5.0.
-- Android Gradle Plugin: 9.3.1.
+- Android Gradle Plugin: 9.3.0.
 
 ## CI and signed releases
 
