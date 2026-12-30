@@ -1,36 +1,36 @@
 # BookWriter
 
-**BookWriter** is a native Android workspace for turning AI-generated text and imported documents into structured, editable books and print-ready files.
+BookWriter is a native Android app for collecting AI-generated material and turning it into organized, editable books that can be previewed and exported for printing.
 
-## What is in the first implementation
+## First release: 0.1.0
 
-- Kotlin + Jetpack Compose Android application, designed for phone screens.
-- Local-first library with multiple books, chapters and editable content blocks.
-- Paste long AI responses directly into the app; another file-generation step is not required.
-- Import TXT, Markdown, CSV, DOCX and text-based PDF through Android's document picker.
-- Edit, add, remove, search and reorder chapters and content blocks.
-- Detect and remove exact repeated lines across the whole book. The first occurrence is kept.
-- Print settings: A4, A5 and B5; font family; font size; page margins; line spacing; RTL/LTR; page numbers; chapter page breaks.
+The first version includes:
+
+- A local library with multiple books, chapters and editable content blocks.
+- A large-text paste flow for adding content directly from AI conversations.
+- Multi-file import for TXT, Markdown, CSV, DOCX and selectable-text PDF files.
+- Chapter and block creation, editing, renaming, deletion, search and manual reordering.
+- Exact repeated-line cleanup across the complete book, preserving the first occurrence.
+- Print layout controls: A4, A5 and B5, system font family, font size, page margins, line spacing, RTL/LTR, page numbers and chapter page breaks.
+- A preview rendered from the generated PDF itself, with page navigation.
 - PDF export and editable DOCX export.
-- Print preview rendered from the generated PDF itself, rather than a separate mockup.
-- Optional update check against the latest public GitHub Release.
-- GitHub Actions builds a debug APK on pushes and can publish signed APK releases from version tags.
+- Automatic local saving of the library and print preferences.
+- A check for newer GitHub Releases, followed by download and Android installer hand-off.
 
-## Build
+## Build configuration
 
-Open the repository in a recent Android Studio version or use a local Gradle 9.5 installation:
+- Kotlin and Jetpack Compose.
+- Minimum Android version: Android 8.0 (API 26).
+- Compile SDK: Android 37.1.
+- Java: 17.
+- Gradle: 9.5.0.
+- Android Gradle Plugin: 9.3.1.
 
-```bash
-gradle :app:assembleDebug
-```
+## CI and signed releases
 
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions uploads it as the `BookWriter-debug` artifact.
+Pushes to `main` run unit tests and build the debug APK. When the signing secret is available, the same workflow also builds and verifies the release APK and publishes the first release for the version declared in `app/build.gradle.kts`.
 
-## Signed releases and in-app updates
-
-Android only accepts an in-place update when the new APK is signed with the same signing certificate as the installed app. Keep one stable private keystore for all release versions.
-
-Create a repository Actions secret named `BOOKWRITER_SIGNING_CONFIG`. Its value must be a JSON object:
+The repository must contain an Actions secret named `BOOKWRITER_SIGNING_CONFIG`. Its value is a JSON object with these four fields:
 
 ```json
 {
@@ -41,27 +41,26 @@ Create a repository Actions secret named `BOOKWRITER_SIGNING_CONFIG`. Its value 
 }
 ```
 
-The release workflow decodes this secret only on the runner. Push a tag such as `v0.1.1` to build a signed release APK and attach it to a GitHub Release. The app checks the latest release, downloads the APK and opens Android's package installer. The user must approve installation.
+The workflow uses this secret only on the GitHub-hosted build runner. It validates the keystore alias, signs the release APK, and runs `apksigner verify` before publishing. The private keystore is never committed to the repository.
 
-Without this signing secret, normal CI still builds a debug APK, but tag pushes do not publish an update-capable release. Never commit signing keys or passwords to this repository. Do not change the signing keystore after distributing the first release.
+**Keep the same keystore and passwords for every future release.** If the signing key is changed, Android will reject an in-place update over an already installed release. Keep a secure private backup of the original keystore and the credentials.
 
-## Import and content limitations
+To publish a later version, increment both `versionCode` and `versionName` in `app/build.gradle.kts`, then push to `main`. The workflow derives a release tag such as `v0.1.1` from `versionName`. A pushed version tag such as `v0.1.1` can also trigger a release, but it must match the version in the Gradle file.
 
-- PDF import extracts selectable text. Scanned pages and image-only PDFs are not OCR-processed.
-- DOCX import extracts text and keeps table cell separation as tab-delimited text. It does not preserve the source document's exact Word formatting.
-- DOCX export is an editable Word document. PDF is the print-layout output.
-- Built-in font families are system serif, sans-serif and monospace. A future extension can support user-supplied font files and font embedding.
-- Exact duplicate cleanup ignores case, common punctuation, spacing, Arabic/Persian ي/ک variants and Arabic diacritics. It does not use semantic similarity.
+## Known limitations in 0.1.0
 
-## Roadmap
+- PDF import extracts selectable text. Scanned/image-only pages are not OCR-processed.
+- DOCX import extracts text and represents table-cell boundaries as tab-separated text. It does not preserve the source Word document's complete formatting.
+- DOCX export is editable; the PDF export is the print-layout output.
+- Available typefaces are the device's serif, sans-serif and monospace system families. User-imported font embedding is not included yet.
+- Duplicate cleanup is exact normalized line matching, not semantic duplicate detection.
+- Chapter/block order is changed with up/down controls; drag-and-drop ordering is not included yet.
+- Image-heavy layouts, footnotes, auto-generated tables of contents, cloud sync and shared collaboration are future work.
 
-1. Structured vocabulary records (English, IPA, Persian pronunciation, meaning, example, translation) with table-aware DOCX import.
-2. Rich section types, tables, lists, images, footnotes, index and automatic table of contents.
-3. Drag-and-drop chapter/block ordering and a fuller page-layout editor.
-4. Custom font import/embedding and print-quality typography controls.
-5. Backup/restore, cloud sync and export presets.
-6. Content quality tools for missing fields, inconsistent translations and duplicate vocabulary records.
+## Data and privacy
 
-## License
+Book content and print settings are stored locally in the app's private data directory. The app only contacts GitHub to check for published updates. Exported files are written to the location selected by the user.
 
-No license has been assigned yet. Add one before redistribution.
+## Repository
+
+https://github.com/Abolfazlsoltan/BookWriter
