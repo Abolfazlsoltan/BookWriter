@@ -10,6 +10,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: bookwriter-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   android:
     runs-on: ubuntu-latest
@@ -130,14 +134,41 @@ jobs:
         if: env.HAS_RELEASE_SIGNING == 'true'
         run: gradle :app:assembleRelease
 
-      - name: Verify signed release APK
+      - name: Verify signed release APK and stable certificate
         if: env.HAS_RELEASE_SIGNING == 'true'
+        env:
+          EXPECTED_CERT_SHA256: 7f73666c3412d6f4915fc838213d4d690ee44721c5e8dc44e2a42693b7bc8b38
         run: |
           set -euo pipefail
           APK="app/build/outputs/apk/release/app-release.apk"
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | sed -n '1p'
+
+          SIGNATURE_INFO="$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK")"
+          printf '%s\\n' "$SIGNATURE_INFO"
+          printf '%s\\n' "$SIGNATURE_INFO" | grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true"
+          printf '%s\\n' "$SIGNATURE_INFO" | grep -Fq "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT_SHA256"
+
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          metadata_path = Path("app/build/outputs/apk/release/output-metadata.json")
+          if not metadata_path.is_file():
+              raise SystemExit("Gradle APK output metadata is missing.")
+          metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+          if metadata.get("applicationId") != "com.abolfazl.bookwriter":
+              raise SystemExit("Unexpected application ID in release APK metadata.")
+          if metadata.get("variantName") != "release":
+              raise SystemExit("The generated APK is not the release variant.")
+          elements = metadata.get("elements") or []
+          if not elements:
+              raise SystemExit("No APK output was recorded by Gradle.")
+          output = Path("app/build/outputs/apk/release") / elements[0]["outputFile"]
+          if not output.is_file() or output.stat().st_size == 0:
+              raise SystemExit("Gradle metadata points to a missing APK.")
+          print("Package identity and release APK output metadata are valid.")
+          PY
+
           cp "$APK" "$RELEASE_APK"
 
       - name: Upload signed release artifact
