@@ -23,19 +23,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Restore BookWriterApp from last good tree
-        run: |
-          set -euo pipefail
-          GOOD=ded09ae9870550e6820606804a0f74aebcbcf443
-          PKG=app/src/main/java/com/abolfazl/bookwriter
-          git show "$GOOD:$PKG/BookWriterApp.kt" > "$PKG/BookWriterApp.kt"
-          for f in AppUtils.kt UiColors.kt UiPart1.kt UiPart2.kt UiPart3.kt; do
-            printf '%s\n' 'package com.abolfazl.bookwriter' > "$PKG/$f"
-          done
-          test -s "$PKG/BookWriterApp.kt"
-          wc -c "$PKG/BookWriterApp.kt"
-          echo "Restored BookWriterApp.kt from $GOOD"
-
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
