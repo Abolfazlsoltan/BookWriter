@@ -61,8 +61,8 @@ class VocabularyCodecTest {
 
     @Test
     fun recognizesOriginalWordSampleCategoryHeadingBeforeItsTable() {
-        val source = "میوه‌ها\\n" + header + "\\n" +
-            "1\\tmango\\t/ˈmæŋɡoʊ/\\tمَنگو\\tانبه\\tShe peels the mango.\\tاو انبه را پوست می‌گیرد."
+        val source = "میوه‌ها\n" + header + "\n" +
+            "1\tmango\t/ˈmæŋɡoʊ/\tمَنگو\tانبه\tShe peels the mango.\tاو انبه را پوست می‌گیرد."
         assertTrue(VocabularyCodec.hasHeader(source))
         assertEquals("میوه‌ها", VocabularyCodec.categoryTitle(source))
         assertEquals(1, VocabularyCodec.parseTsv(source).size)
