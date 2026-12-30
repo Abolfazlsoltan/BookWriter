@@ -6,7 +6,7 @@ This format mirrors the vocabulary tables in the supplied Word sample files. Eve
 
 | # | Column header | Required content |
 |---:|---|---|
-| 1 | شماره | Positive integer, starting at 1 and increasing by 1 |
+| 1 | شماره | Positive integer; final sequence is assigned by BookWriter |
 | 2 | English | English word or phrase |
 | 3 | IPA | IPA transcription between slashes |
 | 4 | تلفظ فارسی | Persian-script pronunciation guide |
@@ -20,7 +20,7 @@ The first line must contain these exact headers, separated by real Tab character
 شماره	English	IPA	تلفظ فارسی	معنی فارسی	Example	معنی مثال
 ~~~
 
-Every following non-empty line must contain exactly seven populated fields. Numbering must start at 1 and continue without gaps. Empty cells, missing columns, Markdown tables, and incomplete rows are rejected during import.
+Every following non-empty line must contain exactly seven populated fields. The number column must contain a positive integer, but the AI may restart at 1 for every new batch or repeat source numbers. BookWriter automatically assigns the final continuous sequence within the matching category chapter. Empty cells, missing columns, Markdown tables, and incomplete rows are rejected during import.
 
 ## Example
 
@@ -39,7 +39,7 @@ Every following non-empty line must contain exactly seven populated fields. Numb
 هر هفت ستون برای تک‌تک واژه‌ها اجباری است؛ هیچ مقدار یا ستونی را خالی نگذار:
 ۱) شماره، ۲) متن انگلیسی، ۳) آوانگاری IPA، ۴) تلفظ فارسی، ۵) معنی فارسی،
 ۶) مثال کامل انگلیسی، ۷) ترجمهٔ فارسی همان مثال.
-شماره‌گذاری را از ۱ آغاز کن و برای هر ردیف یکی افزایش بده.
+برای ستون شماره، از ۱ شروع کن و شماره‌های متوالی بنویس؛ اگر هر بار از ۱ شروع کردی اشکالی ندارد، چون برنامه هنگام ورود شماره‌ها را بر اساس ادامهٔ فصل دوباره تنظیم می‌کند.
 فقط TSV خام خروجی بده؛ بدون توضیح، فهرست Markdown، جدول Markdown یا حصار کد.
 ~~~
 
