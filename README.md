@@ -2,21 +2,19 @@
 
 BookWriter is a native Android workspace for turning AI-generated material into structured, editable books and print-ready files.
 
-## Version 0.3.1
+## Version 0.4.0
 
-- Local library with multiple books, chapters and editable content blocks.
-- Paste long AI responses directly into the app.
-- Import TXT, Markdown, CSV, TSV, DOCX and selectable-text PDF.
-- Exact seven-column vocabulary schema matching the supplied Word samples: number, English, IPA, Persian pronunciation, Persian meaning, English example and Persian example translation.
-- Direct import of the original category-labelled Word sample files; detected tables become real seven-column tables in PDF and editable DOCX exports.
-- Edit, add, remove, search and reorder chapters and content blocks.
-- Detect and remove exact repeated lines across a book.
-- Print controls for A4/A5/B5, font family, size, margins, line spacing, RTL/LTR, page numbers and chapter page breaks.
-- Real PDF-based print preview, PDF export and editable DOCX export.
-- Local persistence for books and print settings.
-- Automatic update checks when the app starts and returns to the foreground, plus a manual check screen.
-- Update integrity checks: GitHub SHA-256 asset digest, package ID, higher version code and installed-app signing certificate match before Android's installer is opened.
-- Refreshed light editorial interface and custom application icon.
+- Unified book editor: text editing, book metadata, typography, page layout, print preview and export are now managed in one workspace.
+- Clear, labelled controls for adding, extending, editing, reordering and deleting text blocks and chapters.
+- Append pasted text to an existing text block without replacing its current contents.
+- Book title, subtitle and chapter headings can be hidden from print output, aligned and assigned independent colors.
+- Global typography settings and per-block size, color and alignment controls.
+- On-demand font downloads: Vazirmatn, Noto Naskh Arabic, Noto Sans Arabic, Noto Kufi Arabic and Roboto; each selected font is saved locally with its SIL Open Font License text.
+- Table themes for vocabulary exports: classic, minimal and warm.
+- Higher-contrast editorial colors and clearer labels across the main screens.
+- Existing books remain compatible; newly added formatting fields load with safe defaults.
+- PDF preview, PDF export and editable DOCX export share the updated formatting rules.
+- Existing seven-column vocabulary structure and continuous book-wide numbering are preserved.
 
 ## Exact sample-matching vocabulary format
 
@@ -71,9 +69,9 @@ The repository Actions secret BOOKWRITER_SIGNING_CONFIG contains the permanent p
 - PDF import extracts selectable text only; scanned/image-only pages are not OCR-processed.
 - DOCX import extracts text and represents table cell boundaries as tabs. It does not preserve the source document's complete Word formatting.
 - DOCX export is editable; PDF is the print-layout output.
-- Built-in typefaces are the device's serif, sans-serif and monospace families. Custom font embedding is not included yet.
+- Downloaded fonts are used directly for PDF rendering. DOCX exports store font family names, so the receiving device may substitute a font if that family is not installed there.
 - Duplicate cleanup is normalized exact-line matching, not semantic duplicate detection.
-- Chapter and block order uses up/down controls rather than drag-and-drop.
+- Chapter and block order currently uses clearly labelled up/down controls rather than drag-and-drop.
 - Image-heavy layouts, footnotes, automatic table of contents, cloud sync and shared collaboration remain future work.
 
 ## Data and privacy

@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -39,6 +40,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -85,6 +87,9 @@ fun BookWriterApp(activity: Activity) {
     var update by remember { mutableStateOf<UpdateInfo?>(null) }
     var showUpdate by remember { mutableStateOf(false) }
     var showFormatGuide by remember { mutableStateOf(false) }
+    var showPrintSettings by rememberSaveable { mutableStateOf(false) }
+    var showFontPicker by rememberSaveable { mutableStateOf(false) }
+    var pasteTargetBlockId by rememberSaveable { mutableStateOf<String?>(null) }
     var updateChecking by remember { mutableStateOf(false) }
     var installingUpdate by remember { mutableStateOf(false) }
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -104,6 +109,14 @@ fun BookWriterApp(activity: Activity) {
         changeBook { current ->
             current.copy(chapters = current.chapters.map { ch ->
                 if (ch.id == selectedChapterId) ch.copy(blocks = ch.blocks + TextBlock(title = title, body = text)) else ch
+            })
+        }
+    }
+
+    fun appendTextToBlock(blockId: String, text: String) {
+        changeBook { current ->
+            current.copy(chapters = current.chapters.map { ch ->
+                if (ch.id == selectedChapterId) BookOperations.appendTextToBlock(ch, blockId, text) else ch
             })
         }
     }
@@ -281,9 +294,8 @@ fun BookWriterApp(activity: Activity) {
                     val navItems = listOf(
                         Triple("home", "خانه", Icons.Default.Home),
                         Triple("library", "کتاب‌ها", Icons.Default.LibraryBooks),
-                        Triple("edit", "ویرایش", Icons.Default.Edit),
-                        Triple("print", "چاپ", Icons.Default.Print),
-                        Triple("more", "بیشتر", Icons.Default.Tune)
+                        Triple("edit", "ویرایشگر", Icons.Default.EditNote),
+                        Triple("more", "تنظیمات", Icons.Default.Menu)
                     )
                     navItems.forEach { item ->
                         NavigationBarItem(
@@ -302,8 +314,13 @@ fun BookWriterApp(activity: Activity) {
                         book, books.size,
                         onEdit = { tab = "edit" },
                         onImport = { importLauncher.launch(arrayOf("text/*", "text/tab-separated-values", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) },
-                        onPaste = { showPasteDialog = true },
-                        onPrint = { tab = "print" },
+                        onPaste = {
+                            pasteTargetBlockId = null
+                            pastedTitle = ""
+                            pastedBody = ""
+                            showPasteDialog = true
+                        },
+                        onPrint = { tab = "edit"; showPrintSettings = true },
                         onFormatGuide = { showFormatGuide = true },
                         onMore = { tab = "more" }
                     )
@@ -336,8 +353,22 @@ fun BookWriterApp(activity: Activity) {
                         book = book,
                         chapterId = chapter?.id.orEmpty(),
                         message = message,
+                        printSettings = printSettings,
+                        printSettingsExpanded = showPrintSettings,
+                        onTogglePrintSettings = { showPrintSettings = !showPrintSettings },
+                        onUpdateBook = { updated -> changeBook { updated } },
                         onChooseChapter = { selectedChapterId = it },
                         onAddChapter = { showChapterDialog = true },
+                        onRenameChapter = { id, name ->
+                            changeBook { current -> current.copy(chapters = current.chapters.map { ch -> if (ch.id == id) ch.copy(title = name) else ch }) }
+                        },
+                        onDeleteChapter = { id ->
+                            if (book.chapters.size > 1) {
+                                changeBook { current -> current.copy(chapters = current.chapters.filterNot { it.id == id }) }
+                                if (selectedChapterId == id) selectedChapterId = book.chapters.first { it.id != id }.id
+                                message = "فصل حذف شد."
+                            } else message = "حداقل یک فصل باید در کتاب باقی بماند."
+                        },
                         onAddBlock = { editingBlock = TextBlock(); addingBlock = true; showBlockDialog = true },
                         onEditBlock = { editingBlock = it; addingBlock = false; showBlockDialog = true },
                         onDelete = { id ->
@@ -359,23 +390,33 @@ fun BookWriterApp(activity: Activity) {
                                 )
                             }
                         },
+                        onAppendToBlock = { id ->
+                            pasteTargetBlockId = id
+                            pastedTitle = ""
+                            pastedBody = ""
+                            pasteAsVocabulary = false
+                            showPasteDialog = true
+                        },
                         onImport = { importLauncher.launch(arrayOf("text/*", "text/tab-separated-values", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")) },
-                        onPaste = { showPasteDialog = true },
+                        onPaste = {
+                            pasteTargetBlockId = null
+                            pastedTitle = ""
+                            pastedBody = ""
+                            showPasteDialog = true
+                        },
                         onClean = {
                             val (clean, removed) = BookOperations.removeDuplicateLines(book)
                             val renumbered = BookOperations.renumberVocabularyEntries(clean)
                             books = books.map { if (it.id == book.id) renumbered else it }
                             message = if (removed == 0) "تکراری پیدا نشد." else removed.toString() + " خط تکراری حذف شد."
-                        }
-                    )
-                    "print" -> PrintPage(
-                        printSettings, book,
-                        onChange = { printSettings = it },
+                        },
+                        onChangePrintSettings = { printSettings = it },
                         onPreview = { tab = "preview" },
                         onPdf = { pdfLauncher.launch(fileSafe(book.title) + ".pdf") },
-                        onWord = { wordLauncher.launch(fileSafe(book.title) + ".docx") }
+                        onWord = { wordLauncher.launch(fileSafe(book.title) + ".docx") },
+                        onOpenFontPicker = { showFontPicker = true }
                     )
-                    "preview" -> PdfPreviewPage(book, printSettings) { tab = "print" }
+                    "preview" -> PdfPreviewPage(book, printSettings) { tab = "edit" }
                     "more" -> MorePage(
                         currentVersion = BuildConfig.VERSION_NAME,
                         update = update,
@@ -413,7 +454,7 @@ fun BookWriterApp(activity: Activity) {
     }
 
     if (showBlockDialog) {
-        EditBlockDialog(editingBlock ?: TextBlock(), onDismiss = { showBlockDialog = false }) { block ->
+        EditBlockDialog(editingBlock ?: TextBlock(), printSettings.fontFamily, printSettings.fontSize, printSettings.textColor, onDismiss = { showBlockDialog = false }) { block ->
             changeBook { current ->
                 current.copy(chapters = current.chapters.map { ch ->
                     if (ch.id != selectedChapterId) ch
@@ -434,14 +475,15 @@ fun BookWriterApp(activity: Activity) {
     }
     if (showPasteDialog) {
         AlertDialog(
-            onDismissRequest = { showPasteDialog = false },
-            title = { Text("چسباندن متن از هوش مصنوعی") },
+            onDismissRequest = { pasteTargetBlockId = null; showPasteDialog = false },
+            title = { Text(if (pasteTargetBlockId != null) "افزودن ادامهٔ متن" else "افزودن متن به کتاب") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    OutlinedTextField(pastedTitle, { pastedTitle = it }, label = { Text("عنوان بخش (اختیاری)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    if (pasteTargetBlockId == null) OutlinedTextField(pastedTitle, { pastedTitle = it }, label = { Text("عنوان بخش (اختیاری)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    else Text("متن جدید به انتهای همان بخش اضافه می‌شود و محتوای قبلی حفظ خواهد شد.", color = Muted, fontSize = 11.sp)
                     OutlinedTextField(pastedBody, { pastedBody = it }, label = { Text("متن یا دادهٔ TSV") }, modifier = Modifier.fillMaxWidth().height(230.dp), minLines = 8)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = pasteAsVocabulary, onCheckedChange = { pasteAsVocabulary = it })
+                        Checkbox(checked = pasteAsVocabulary, enabled = pasteTargetBlockId == null, onCheckedChange = { pasteAsVocabulary = it })
                         Text("ورودی، جدول واژگان هفت‌ستونهٔ نمونه با Tab است.", color = Ink, fontSize = 11.sp)
                     }
                     TextButton(onClick = { showFormatGuide = true }) { Text("نمایش قالب هفت‌ستونهٔ استاندارد") }
@@ -462,15 +504,33 @@ fun BookWriterApp(activity: Activity) {
                             message = error.message ?: "قالب واژگان معتبر نیست."
                         }
                     } else {
-                        addText(pastedTitle.ifBlank { "متن جدید" }, pastedBody)
+                        val targetId = pasteTargetBlockId
+                        if (targetId != null) {
+                            appendTextToBlock(targetId, pastedBody)
+                            message = "متن به ادامهٔ بخش انتخاب‌شده اضافه شد."
+                        } else {
+                            addText(pastedTitle.ifBlank { "متن جدید" }, pastedBody)
+                            message = "متن به‌صورت یک بخش تازه اضافه شد."
+                        }
                         pastedTitle = ""
                         pastedBody = ""
-                        message = "متن به کتاب اضافه شد."
+                        pasteTargetBlockId = null
                         showPasteDialog = false
                     }
-                }) { Text(if (pasteAsVocabulary) "افزودن واژه‌ها" else "افزودن به کتاب") }
+                }) { Text(if (pasteAsVocabulary) "افزودن واژه‌ها" else if (pasteTargetBlockId != null) "افزودن به ادامهٔ متن" else "افزودن بخش به کتاب") }
             },
-            dismissButton = { TextButton(onClick = { showPasteDialog = false }) { Text("لغو") } }
+            dismissButton = { TextButton(onClick = { pasteTargetBlockId = null; showPasteDialog = false }) { Text("لغو") } }
+        )
+    }
+    if (showFontPicker) {
+        FontPickerDialog(
+            current = printSettings.fontFamily,
+            onDismiss = { showFontPicker = false },
+            onApply = { family ->
+                printSettings = printSettings.copy(fontFamily = family)
+                message = "فونت انتخاب‌شده برای کتاب اعمال شد."
+                showFontPicker = false
+            }
         )
     }
     if (showUpdate && update != null) {
@@ -699,10 +759,10 @@ private fun MorePage(
                         Spacer(Modifier.width(8.dp))
                         Text("ورودی کم‌حجم واژگان", color = Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                     }
-                    Text("برای فهرست لغات از TSV استفاده کن: یک خط برای هر واژه و Tab بین ستون‌ها. سربرگ و نشانه‌گذاری JSON لازم نیست.", color = Muted, fontSize = 11.sp, lineHeight = 18.sp)
+                    Text("قالب TSV باید سرستون و هر هفت ستون کامل را داشته باشد؛ هر خط دقیقاً یک مدخل واژگان است.", color = Muted, fontSize = 11.sp, lineHeight = 18.sp)
                     Surface(color = SoftPanel, shape = RoundedCornerShape(12.dp)) {
                         Text(
-                            "word  →  meaning  →  IPA  →  example  →  example_fa",
+                            "شماره → English → IPA → تلفظ فارسی → معنی فارسی → Example → معنی مثال",
                             color = Ink,
                             modifier = Modifier.fillMaxWidth().padding(12.dp),
                             fontSize = 10.sp,
@@ -786,7 +846,7 @@ private fun ActionCard(title: String, subtitle: String, icon: androidx.compose.u
             }
             Spacer(Modifier.width(9.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 Text(subtitle, color = Muted, fontSize = 10.sp)
             }
         }
@@ -804,7 +864,7 @@ private fun LibraryPage(
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
-                    Text("کتابخانهٔ من", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("کتابخانهٔ من", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Text("پروژه‌ها روی دستگاه ذخیره می‌شوند.", color = Muted, fontSize = 11.sp)
                 }
                 Button(onClick = onAdd) { Icon(Icons.Default.Add, null); Text("کتاب جدید") }
@@ -817,7 +877,7 @@ private fun LibraryPage(
                         Icon(Icons.Default.MenuBook, null, tint = Accent, modifier = Modifier.size(28.dp))
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(book.title, color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(book.title, color = Ink, fontWeight = FontWeight.Bold)
                             Text(book.chapters.size.toString() + " فصل · " + book.blockCount + " بخش · " + book.wordCount + " واژه", color = Muted, fontSize = 10.sp)
                         }
                         if (book.id == selected) Icon(Icons.Default.CheckCircle, null, tint = Mint)
@@ -840,145 +900,455 @@ private fun LibraryPage(
 @Composable
 private fun EditorPage(
     book: BookDocument, chapterId: String, message: String,
-    onChooseChapter: (String) -> Unit, onAddChapter: () -> Unit, onAddBlock: () -> Unit,
-    onEditBlock: (TextBlock) -> Unit, onDelete: (String) -> Unit, onMove: (String, Int) -> Unit,
-    onImport: () -> Unit, onPaste: () -> Unit, onClean: () -> Unit
+    printSettings: PrintSettings, printSettingsExpanded: Boolean,
+    onTogglePrintSettings: () -> Unit, onUpdateBook: (BookDocument) -> Unit,
+    onChooseChapter: (String) -> Unit, onAddChapter: () -> Unit,
+    onRenameChapter: (String, String) -> Unit, onDeleteChapter: (String) -> Unit,
+    onAddBlock: () -> Unit, onEditBlock: (TextBlock) -> Unit,
+    onDelete: (String) -> Unit, onMove: (String, Int) -> Unit,
+    onAppendToBlock: (String) -> Unit, onImport: () -> Unit, onPaste: () -> Unit,
+    onClean: () -> Unit, onChangePrintSettings: (PrintSettings) -> Unit,
+    onPreview: () -> Unit, onPdf: () -> Unit, onWord: () -> Unit,
+    onOpenFontPicker: () -> Unit
 ) {
+    val context = LocalContext.current
+    val customTypeface = remember(printSettings.fontFamily) { FontLibrary.typeface(context, printSettings.fontFamily) }
+    val previewFont = remember(customTypeface) { customTypeface?.let { FontFamily(it) } ?: FontFamily.Default }
     var search by rememberSaveable { mutableStateOf("") }
+    var showBookDetails by rememberSaveable { mutableStateOf(false) }
+    var renamingChapter by remember { mutableStateOf<BookChapter?>(null) }
+    var deletingChapter by remember { mutableStateOf<BookChapter?>(null) }
     val chapter = book.chapters.firstOrNull { it.id == chapterId } ?: book.chapters.firstOrNull()
     val blocks = chapter?.blocks.orEmpty().filter {
         search.isBlank() || it.title.contains(search, true) || it.body.contains(search, true)
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(15.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
         item {
-            Text(book.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("فصل‌ها و بخش‌های کتاب را مدیریت کن.", color = Muted, fontSize = 11.sp)
-        }
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("فصل‌ها", color = Color.White, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onAddChapter) { Icon(Icons.Default.Add, null); Text("فصل جدید") }
-            }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                items(book.chapters, key = { it.id }) { ch ->
-                    FilterChip(ch.id == chapterId, { onChooseChapter(ch.id) }, label = { Text(ch.title, maxLines = 1) })
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("ویرایشگر کتاب", color = Ink, fontSize = 21.sp, fontWeight = FontWeight.Black)
+                            Text("متن، ظاهر و صفحه‌آرایی را در یک محیط مدیریت کن.", color = Muted, fontSize = 11.sp)
+                        }
+                        Surface(color = SoftPanel, shape = RoundedCornerShape(12.dp)) {
+                            Icon(Icons.Default.EditNote, null, tint = Accent, modifier = Modifier.padding(10.dp).size(23.dp))
+                        }
+                    }
+                    Text(book.title.ifBlank { "کتاب بدون نام" }, color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    if (book.subtitle.isNotBlank()) Text(book.subtitle, color = Muted, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        OutlinedButton(onClick = { showBookDetails = true }, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.Tune, null); Spacer(Modifier.width(5.dp)); Text("مشخصات و عنوان")
+                        }
+                        OutlinedButton(onClick = onOpenFontPicker, modifier = Modifier.weight(1f)) {
+                            Icon(Icons.Default.FontDownload, null); Spacer(Modifier.width(5.dp)); Text("انتخاب فونت")
+                        }
+                    }
+                    Text(book.chapters.size.toString() + " فصل  ·  " + book.blockCount + " بخش  ·  " + book.wordCount + " واژه", color = Muted, fontSize = 10.sp)
                 }
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                OutlinedButton(onClick = onImport, modifier = Modifier.weight(1f)) { Icon(Icons.Default.FileOpen, null); Text("فایل") }
-                OutlinedButton(onClick = onPaste, modifier = Modifier.weight(1f)) { Icon(Icons.Default.ContentPaste, null); Text("متن") }
-                OutlinedButton(onClick = onClean, modifier = Modifier.weight(1f)) { Icon(Icons.Default.AutoFixHigh, null); Text("تکراری") }
-            }
-        }
-        item {
-            OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Search, null) }, placeholder = { Text("جست‌وجو در این فصل") })
-        }
-        item {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(chapter?.title ?: "فصل", color = Accent, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                FilledTonalButton(onClick = onAddBlock) { Icon(Icons.Default.Add, null); Text("بخش") }
-            }
-        }
-        if (blocks.isEmpty()) item {
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
-                Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.PostAdd, null, tint = Accent, modifier = Modifier.size(30.dp))
-                    Text("این فصل هنوز محتوایی ندارد.", color = Color.White)
-                    Text("متن را بچسبان یا فایل وارد کن.", color = Muted, fontSize = 11.sp)
+                Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("ساختار فصل‌ها", color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = onAddChapter) { Icon(Icons.Default.Add, null); Text("فصل جدید") }
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        items(book.chapters, key = { it.id }) { ch ->
+                            FilterChip(ch.id == chapterId, { onChooseChapter(ch.id) }, label = { Text(ch.title.ifBlank { "فصل بدون نام" }, maxLines = 1) })
+                        }
+                    }
+                    if (chapter != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick = { renamingChapter = chapter }, modifier = Modifier.weight(1f)) {
+                                Icon(Icons.Default.Edit, null); Spacer(Modifier.width(4.dp)); Text("تغییر نام فصل")
+                            }
+                            OutlinedButton(
+                                onClick = { deletingChapter = chapter },
+                                enabled = book.chapters.size > 1,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.DeleteOutline, null); Spacer(Modifier.width(4.dp)); Text("حذف فصل")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(11.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("ابزارهای ورود و نگهداری متن", color = Ink, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        OutlinedButton(onClick = onPaste) { Icon(Icons.Default.ContentPaste, null); Spacer(Modifier.width(5.dp)); Text("چسباندن متن") }
+                        OutlinedButton(onClick = onImport) { Icon(Icons.Default.FileOpen, null); Spacer(Modifier.width(5.dp)); Text("واردکردن فایل") }
+                        OutlinedButton(onClick = onClean) { Icon(Icons.Default.AutoFixHigh, null); Spacer(Modifier.width(5.dp)); Text("حذف تکراری‌ها") }
+                    }
+                }
+            }
+        }
+        item {
+            OutlinedTextField(
+                value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth(),
+                singleLine = true, leadingIcon = { Icon(Icons.Default.Search, null) },
+                placeholder = { Text("جست‌وجو در متن فصل") }, label = { Text("جست‌وجو") }
+            )
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(chapter?.title ?: "فصل", color = Ink, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("محتوای این فصل به ترتیب زیر در کتاب قرار می‌گیرد.", color = Muted, fontSize = 10.sp)
+                }
+                FilledTonalButton(onClick = onAddBlock) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("بخش تازه") }
+            }
+        }
+        if (blocks.isEmpty()) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(19.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.PostAdd, null, tint = Accent, modifier = Modifier.size(34.dp))
+                        Text("هنوز متنی در این فصل نیست.", color = Ink, fontWeight = FontWeight.Bold)
+                        Text("می‌توانی متن را بچسبانی، فایل وارد کنی یا یک بخش خالی بسازی.", color = Muted, fontSize = 11.sp)
+                        Button(onClick = onPaste, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.ContentPaste, null); Spacer(Modifier.width(7.dp)); Text("چسباندن متن در این فصل")
+                        }
+                        OutlinedButton(onClick = onAddBlock, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.Edit, null); Spacer(Modifier.width(7.dp)); Text("نوشتن یک بخش خالی")
+                        }
+                    }
                 }
             }
         }
         items(blocks, key = { it.id }) { block ->
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(17.dp)) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(block.title.ifBlank { "بخش بدون عنوان" }, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { onMove(block.id, -1) }) { Icon(Icons.Default.KeyboardArrowUp, null, tint = Muted) }
-                        IconButton(onClick = { onMove(block.id, 1) }) { Icon(Icons.Default.KeyboardArrowDown, null, tint = Muted) }
-                        IconButton(onClick = { onEditBlock(block) }) { Icon(Icons.Default.Edit, null, tint = Accent) }
-                        IconButton(onClick = { onDelete(block.id) }) { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) }
+                        Surface(color = SoftPanel, shape = RoundedCornerShape(9.dp)) {
+                            Text((chapter?.blocks?.indexOfFirst { it.id == block.id }?.plus(1) ?: 1).toString(),
+                                color = Accent, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(block.title.ifBlank { "بخش بدون عنوان" }, color = Ink, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text((if (block.tableCells.size == 7) 1 else block.body.trim().split(Regex("\\s+")).count { it.isNotBlank() }).toString() + " واژه", color = Accent, fontSize = 10.sp)
                     }
-                    Text(block.body, color = Muted, fontSize = 11.sp, maxLines = 4, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
-                    Text((if (block.tableCells.size == 7) 1 else block.body.trim().split(Regex("\\s+")).count { it.isNotBlank() }).toString() + " واژه", color = Accent, fontSize = 10.sp)
+                    if (block.body.isNotBlank()) {
+                        Text(
+                            block.body,
+                            color = editorColor(block.textColor.ifBlank { printSettings.textColor }),
+                            fontSize = (block.fontSize.takeIf { it > 0 } ?: printSettings.fontSize).coerceIn(9, 28).sp,
+                            fontFamily = previewFont,
+                            maxLines = 5,
+                            overflow = TextOverflow.Ellipsis,
+                            lineHeight = 19.sp
+                        )
+                    } else if (block.tableCells.size == 7) {
+                        Text(block.tableCells.drop(1).joinToString("  ·  "), color = Muted, fontSize = 10.sp)
+                    }
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        if (block.tableCells.size != 7) {
+                            TextButton(onClick = { onAppendToBlock(block.id) }) {
+                                Icon(Icons.Default.Add, null)
+                                Text("افزودن ادامه")
+                            }
+                        }
+                        TextButton(onClick = { onEditBlock(block) }) { Icon(Icons.Default.Edit, null); Text("ویرایش") }
+                        TextButton(onClick = { onMove(block.id, -1) }) { Icon(Icons.Default.KeyboardArrowUp, null); Text("بالا") }
+                        TextButton(onClick = { onMove(block.id, 1) }) { Icon(Icons.Default.KeyboardArrowDown, null); Text("پایین") }
+                        TextButton(onClick = { onDelete(block.id) }) { Icon(Icons.Default.DeleteOutline, null, tint = MaterialTheme.colorScheme.error); Text("حذف", color = MaterialTheme.colorScheme.error) }
+                    }
                 }
             }
         }
-        if (message.isNotBlank()) item { Text(message, color = Mint, fontSize = 11.sp) }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = SoftPanel), shape = RoundedCornerShape(18.dp)) {
+                Row(Modifier.fillMaxWidth().clickable(onClick = onTogglePrintSettings).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Print, null, tint = Accent, modifier = Modifier.size(23.dp))
+                    Spacer(Modifier.width(9.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("صفحه‌آرایی و چاپ", color = Ink, fontWeight = FontWeight.Bold)
+                        Text("فونت، رنگ، جدول، اندازهٔ کاغذ و خروجی PDF / Word", color = Muted, fontSize = 10.sp)
+                    }
+                    Icon(if (printSettingsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = Accent)
+                }
+            }
+        }
+        if (printSettingsExpanded) {
+            item {
+                SettingCard("ظاهر متن") {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("فونت فعلی: " + displayFontName(printSettings.fontFamily), color = Ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("فونت‌های بیشتر را همین‌جا دریافت کن.", color = Muted, fontSize = 10.sp)
+                        }
+                        OutlinedButton(onClick = onOpenFontPicker) { Icon(Icons.Default.FontDownload, null); Text("فونت‌ها") }
+                    }
+                    Text("اندازهٔ پایهٔ متن: " + printSettings.fontSize, color = Ink, fontSize = 12.sp)
+                    Slider(printSettings.fontSize.toFloat(), { onChangePrintSettings(printSettings.copy(fontSize = it.toInt().coerceIn(9, 30))) }, valueRange = 9f..30f)
+                    Text("رنگ پیش‌فرض قلم", color = Ink, fontSize = 12.sp)
+                    EditorColorPalette(printSettings.textColor) { onChangePrintSettings(printSettings.copy(textColor = it)) }
+                    Text("بخش‌هایی که تنظیم اختصاصی ندارند از این فونت و رنگ استفاده می‌کنند.", color = Muted, fontSize = 10.sp)
+                }
+            }
+            item {
+                SettingCard("سبک جدول‌های واژگان") {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("classic" to "سبز کلاسیک", "minimal" to "ساده", "warm" to "گرم").forEach { (id, label) ->
+                            FilterChip(printSettings.tableStyle == id, { onChangePrintSettings(printSettings.copy(tableStyle = id)) }, label = { Text(label) })
+                        }
+                    }
+                }
+            }
+            item {
+                SettingCard("اندازه و حاشیهٔ صفحه") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("A4", "A5", "B5").forEach { paper ->
+                            FilterChip(printSettings.paper == paper, { onChangePrintSettings(printSettings.copy(paper = paper)) }, label = { Text(paper) })
+                        }
+                    }
+                    Text("حاشیه: " + printSettings.marginMm + " میلی‌متر", color = Ink, fontSize = 12.sp)
+                    Slider(printSettings.marginMm.toFloat(), { onChangePrintSettings(printSettings.copy(marginMm = it.toInt().coerceIn(10, 30))) }, valueRange = 10f..30f)
+                    Text("فاصلهٔ خطوط: " + "%.2f".format(printSettings.lineSpacing), color = Ink, fontSize = 12.sp)
+                    Slider(printSettings.lineSpacing, { onChangePrintSettings(printSettings.copy(lineSpacing = it.coerceIn(1f, 1.8f))) }, valueRange = 1f..1.8f)
+                }
+            }
+            item {
+                SettingCard("جهت و رفتار صفحه") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(printSettings.direction == "RTL", { onChangePrintSettings(printSettings.copy(direction = "RTL")) }, label = { Text("راست‌به‌چپ") })
+                        FilterChip(printSettings.direction == "LTR", { onChangePrintSettings(printSettings.copy(direction = "LTR")) }, label = { Text("چپ‌به‌راست") })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(printSettings.showPageNumbers, { onChangePrintSettings(printSettings.copy(showPageNumbers = it)) })
+                        Text("شمارهٔ صفحه", color = Ink)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(printSettings.showChapterBreaks, { onChangePrintSettings(printSettings.copy(showChapterBreaks = it)) })
+                        Text("شروع هر فصل از صفحهٔ جدید", color = Ink)
+                    }
+                }
+            }
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("خروجی و کنترل نهایی", color = Ink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(book.chapters.size.toString() + " فصل  ·  " + book.blockCount + " بخش  ·  " + book.wordCount + " واژه", color = Muted, fontSize = 11.sp)
+                        Button(onClick = onPreview, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Visibility, null); Spacer(Modifier.width(7.dp)); Text("پیش‌نمایش نهایی چاپ") }
+                        OutlinedButton(onClick = onPdf, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PictureAsPdf, null); Spacer(Modifier.width(7.dp)); Text("ذخیرهٔ PDF") }
+                        OutlinedButton(onClick = onWord, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Description, null); Spacer(Modifier.width(7.dp)); Text("ذخیرهٔ فایل Word") }
+                    }
+                }
+            }
+        }
+        if (message.isNotBlank()) item { Text(message, color = Accent, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(5.dp)) }
+    }
+
+    if (showBookDetails) {
+        BookDetailsDialog(book, onDismiss = { showBookDetails = false }, onSave = {
+            onUpdateBook(it)
+            showBookDetails = false
+        })
+    }
+    renamingChapter?.let { target ->
+        InputDialog("تغییر نام فصل", "نام فصل", target.title, { renamingChapter = null }) { name ->
+            onRenameChapter(target.id, name)
+            renamingChapter = null
+        }
+    }
+    deletingChapter?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingChapter = null },
+            title = { Text("حذف فصل") },
+            text = { Text("فصل «" + target.title + "» و تمام محتوای داخل آن حذف شود؟") },
+            confirmButton = {
+                TextButton(onClick = { onDeleteChapter(target.id); deletingChapter = null }) {
+                    Text("حذف فصل", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deletingChapter = null }) { Text("انصراف") } }
+        )
     }
 }
 
 @Composable
-private fun PrintPage(
-    settings: PrintSettings, book: BookDocument, onChange: (PrintSettings) -> Unit,
-    onPreview: () -> Unit, onPdf: () -> Unit, onWord: () -> Unit
-) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(17.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-        item {
-            Text("آماده‌سازی چاپ", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text("تنظیمات برای هر دو خروجی PDF و Word استفاده می‌شوند.", color = Muted, fontSize = 11.sp)
-        }
-        item { SettingCard("اندازهٔ صفحه") {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                listOf("A4", "A5", "B5").forEach { FilterChip(settings.paper == it, { onChange(settings.copy(paper = it)) }, label = { Text(it) }) }
-            }
-        } }
-        item { SettingCard("فونت") {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                listOf("Serif", "Sans", "Monospace").forEach { family ->
-                    FilterChip(settings.fontFamily == family, { onChange(settings.copy(fontFamily = family)) },
-                        label = { Text(when (family) { "Serif" -> "سریف"; "Sans" -> "ساده"; else -> "تک‌فاصله" }) })
+private fun BookDetailsDialog(book: BookDocument, onDismiss: () -> Unit, onSave: (BookDocument) -> Unit) {
+    var title by remember(book.id) { mutableStateOf(book.title) }
+    var subtitle by remember(book.id) { mutableStateOf(book.subtitle) }
+    var showTitle by remember(book.id) { mutableStateOf(book.showTitle) }
+    var showSubtitle by remember(book.id) { mutableStateOf(book.showSubtitle) }
+    var showChapters by remember(book.id) { mutableStateOf(book.showChapterTitles) }
+    var titleAlignment by remember(book.id) { mutableStateOf(book.titleAlignment) }
+    var subtitleAlignment by remember(book.id) { mutableStateOf(book.subtitleAlignment) }
+    var chapterAlignment by remember(book.id) { mutableStateOf(book.chapterTitleAlignment) }
+    var titleColor by remember(book.id) { mutableStateOf(book.titleColor) }
+    var subtitleColor by remember(book.id) { mutableStateOf(book.subtitleColor) }
+    var chapterColor by remember(book.id) { mutableStateOf(book.chapterTitleColor) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("مشخصات و ظاهر عنوان کتاب") },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 540.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text("نام کتاب در کتابخانه") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                OutlinedTextField(subtitle, { subtitle = it }, label = { Text("زیرعنوان (اختیاری)") }, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(showTitle, { showTitle = it }); Text("نمایش عنوان کتاب در چاپ", color = Ink) }
+                if (showTitle) {
+                    Text("تراز عنوان کتاب", color = Ink, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    AlignmentChoiceRow(titleAlignment) { titleAlignment = it }
+                    Text("رنگ عنوان کتاب", color = Ink, fontSize = 12.sp)
+                    EditorColorPalette(titleColor) { titleColor = it }
                 }
-            }
-        } }
-        item { SettingCard("اندازهٔ نوشته: " + settings.fontSize) {
-            Slider(settings.fontSize.toFloat(), { onChange(settings.copy(fontSize = it.toInt())) }, valueRange = 9f..18f, steps = 8)
-        } }
-        item { SettingCard("حاشیه: " + settings.marginMm + " میلی‌متر") {
-            Slider(settings.marginMm.toFloat(), { onChange(settings.copy(marginMm = it.toInt())) }, valueRange = 10f..30f, steps = 19)
-        } }
-        item { SettingCard("فاصلهٔ خطوط: " + "%.2f".format(settings.lineSpacing)) {
-            Slider(settings.lineSpacing, { onChange(settings.copy(lineSpacing = it)) }, valueRange = 1f..1.8f, steps = 7)
-        } }
-        item { SettingCard("جهت نوشتار") {
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                FilterChip(settings.direction == "RTL", { onChange(settings.copy(direction = "RTL")) }, label = { Text("راست‌به‌چپ") })
-                FilterChip(settings.direction == "LTR", { onChange(settings.copy(direction = "LTR")) }, label = { Text("چپ‌به‌راست") })
-            }
-        } }
-        item { SettingCard("گزینه‌های صفحه") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(settings.showPageNumbers, { onChange(settings.copy(showPageNumbers = it)) })
-                Text("شمارهٔ صفحه", color = Color.White)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(settings.showChapterBreaks, { onChange(settings.copy(showChapterBreaks = it)) })
-                Text("شروع فصل در صفحهٔ جدید", color = Color.White)
-            }
-        } }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = SoftPanel), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("خروجی کتاب", color = Accent, fontWeight = FontWeight.Bold)
-                    Text(book.chapters.size.toString() + " فصل · " + book.blockCount + " بخش · " + book.wordCount + " واژه", color = Color.White, fontSize = 12.sp)
-                    Text("پیش‌نمایش از PDF نهایی رندر می‌شود، نه از یک طرح نمایشی جداگانه.", color = Muted, fontSize = 11.sp)
-                    Button(onClick = onPreview, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Visibility, null); Text("پیش‌نمایش چاپ") }
-                    OutlinedButton(onClick = onPdf, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.PictureAsPdf, null); Text("ذخیرهٔ PDF") }
-                    OutlinedButton(onClick = onWord, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Description, null); Text("ذخیرهٔ Word") }
+                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(showSubtitle, { showSubtitle = it }); Text("نمایش زیرعنوان", color = Ink) }
+                if (showSubtitle) {
+                    Text("تراز زیرعنوان", color = Ink, fontSize = 12.sp)
+                    AlignmentChoiceRow(subtitleAlignment) { subtitleAlignment = it }
+                    Text("رنگ زیرعنوان", color = Ink, fontSize = 12.sp)
+                    EditorColorPalette(subtitleColor) { subtitleColor = it }
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(showChapters, { showChapters = it }); Text("نمایش عنوان فصل‌ها در چاپ", color = Ink) }
+                if (showChapters) {
+                    Text("تراز عنوان فصل", color = Ink, fontSize = 12.sp)
+                    AlignmentChoiceRow(chapterAlignment) { chapterAlignment = it }
+                    Text("رنگ عنوان فصل", color = Ink, fontSize = 12.sp)
+                    EditorColorPalette(chapterColor) { chapterColor = it }
+                }
+                Text("خاموش‌کردن نمایش عنوان، نام کتاب را از کتابخانه حذف نمی‌کند.", color = Muted, fontSize = 10.sp)
             }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(book.copy(
+                    title = title.trim().ifBlank { "کتاب بدون عنوان" },
+                    subtitle = subtitle.trim(),
+                    showTitle = showTitle,
+                    titleAlignment = titleAlignment,
+                    titleColor = titleColor,
+                    showSubtitle = showSubtitle,
+                    subtitleAlignment = subtitleAlignment,
+                    subtitleColor = subtitleColor,
+                    showChapterTitles = showChapters,
+                    chapterTitleAlignment = chapterAlignment,
+                    chapterTitleColor = chapterColor
+                ))
+            }) { Text("ذخیرهٔ تغییرات") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("لغو") } }
+    )
+}
+
+@Composable
+private fun FontPickerDialog(current: String, onDismiss: () -> Unit, onApply: (String) -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var downloading by remember { mutableStateOf("") }
+    var downloaded by remember { mutableStateOf(emptySet<String>()) }
+    var error by remember { mutableStateOf("") }
+    val builtIn = listOf("Serif" to "سریف", "Sans" to "ساده", "Monospace" to "تک‌فاصله")
+    AlertDialog(
+        onDismissRequest = { if (downloading.isBlank()) onDismiss() },
+        title = { Text("انتخاب و دریافت فونت") },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text("فونت‌های داخلی دستگاه", color = Ink, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                builtIn.forEach { (id, label) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = current == id, onClick = { onApply(id) })
+                        Text(label, color = Ink, modifier = Modifier.clickable { onApply(id) })
+                    }
+                }
+                Divider()
+                Text("فونت‌های قابل دریافت", color = Ink, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("هر فونت فقط یک‌بار ذخیره می‌شود و پس از دریافت، آفلاین هم در دسترس است.", color = Muted, fontSize = 10.sp)
+                FontLibrary.catalog.forEach { font ->
+                    val ready = downloaded.contains(font.id) || FontLibrary.isDownloaded(context, font.id)
+                    Card(colors = CardDefaults.cardColors(containerColor = SoftPanel), shape = RoundedCornerShape(13.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(font.name, color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text(font.description, color = Muted, fontSize = 10.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (ready) "ذخیره‌شده روی دستگاه" else "برای دریافت به اینترنت نیاز دارد", color = if (ready) Accent else Muted, fontSize = 9.sp, modifier = Modifier.weight(1f))
+                                Button(enabled = downloading.isBlank(), onClick = {
+                                    if (ready) onApply("font:" + font.id)
+                                    else scope.launch {
+                                        downloading = font.id
+                                        error = ""
+                                        try {
+                                            FontLibrary.download(context, font.id)
+                                            downloaded = downloaded + font.id
+                                            downloading = ""
+                                            onApply("font:" + font.id)
+                                        } catch (failure: Exception) {
+                                            downloading = ""
+                                            error = failure.message ?: "دریافت فونت ناموفق بود."
+                                        }
+                                    }
+                                }) {
+                                    if (downloading == font.id) CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                                    else Icon(if (ready) Icons.Default.Check else Icons.Default.Download, null)
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(if (downloading == font.id) "در حال دریافت" else if (ready) "اعمال فونت" else "دانلود و اعمال")
+                                }
+                            }
+                        }
+                    }
+                }
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss, enabled = downloading.isBlank()) { Text("بستن") } }
+    )
+}
+
+@Composable
+private fun EditorColorPalette(selected: String, onSelect: (String) -> Unit) {
+    val colors = listOf(
+        "مشکی" to "#232630", "سرمه‌ای" to "#24466E", "سبز" to "#167A6F",
+        "زرشکی" to "#983B4A", "بنفش" to "#694C91", "قهوه‌ای" to "#81552E"
+    )
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        colors.forEach { (label, hex) ->
+            FilterChip(selected.equals(hex, true), { onSelect(hex) }, label = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(color = editorColor(hex), shape = CircleShape, modifier = Modifier.size(11.dp)) {}
+                    Spacer(Modifier.width(5.dp))
+                    Text(label)
+                }
+            })
         }
     }
+}
+
+@Composable
+private fun AlignmentChoiceRow(selected: String, onSelect: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        listOf("RIGHT" to "راست‌چین", "CENTER" to "وسط‌چین", "LEFT" to "چپ‌چین").forEach { (id, label) ->
+            FilterChip(selected == id, { onSelect(id) }, label = { Text(label) })
+        }
+    }
+}
+
+private fun editorColor(value: String): Color = try {
+    Color(android.graphics.Color.parseColor(value))
+} catch (_: Exception) {
+    Ink
+}
+
+private fun displayFontName(id: String): String = when (id) {
+    "Serif" -> "سریف"
+    "Sans" -> "ساده"
+    "Monospace" -> "تک‌فاصله"
+    else -> FontLibrary.catalog.firstOrNull { "font:" + it.id == id }?.name ?: id
 }
 
 @Composable
 private fun SettingCard(title: String, body: @Composable () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text(title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             body()
         }
     }
@@ -1028,7 +1398,7 @@ private fun PdfPreviewPage(book: BookDocument, settings: PrintSettings, onBack: 
     Column(Modifier.fillMaxSize().padding(13.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
-                Text("پیش‌نمایش واقعی چاپ", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("پیش‌نمایش واقعی چاپ", color = Ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Text("صفحه " + (pageNumber + 1) + " از " + pageCount, color = Muted, fontSize = 11.sp)
             }
             TextButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null); Text("بازگشت") }
@@ -1050,9 +1420,15 @@ private fun PdfPreviewPage(book: BookDocument, settings: PrintSettings, onBack: 
 }
 
 @Composable
-private fun EditBlockDialog(initial: TextBlock, onDismiss: () -> Unit, onSave: (TextBlock) -> Unit) {
+private fun EditBlockDialog(
+    initial: TextBlock, globalFontFamily: String, globalFontSize: Int, globalTextColor: String,
+    onDismiss: () -> Unit, onSave: (TextBlock) -> Unit
+) {
     var title by remember(initial.id) { mutableStateOf(initial.title) }
     var body by remember(initial.id) { mutableStateOf(initial.body) }
+    var fontSize by remember(initial.id) { mutableIntStateOf(initial.fontSize.takeIf { it > 0 } ?: globalFontSize) }
+    var textColor by remember(initial.id) { mutableStateOf(initial.textColor.ifBlank { globalTextColor }) }
+    var alignment by remember(initial.id) { mutableStateOf(initial.alignment) }
     val isVocabulary = initial.tableCells.size == 7
     var cells by remember(initial.id) { mutableStateOf(initial.tableCells.toList()) }
     var validationError by remember(initial.id) { mutableStateOf("") }
@@ -1082,9 +1458,16 @@ private fun EditBlockDialog(initial: TextBlock, onDismiss: () -> Unit, onSave: (
                     if (validationError.isNotBlank()) Text(validationError, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(title, { title = it }, label = { Text("عنوان بخش") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(body, { body = it }, label = { Text("متن بخش") }, modifier = Modifier.fillMaxWidth().height(230.dp), minLines = 7)
+                Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(title, { title = it }, label = { Text("عنوان بخش (اختیاری)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(body, { body = it }, label = { Text("متن بخش") }, modifier = Modifier.fillMaxWidth().height(220.dp), minLines = 7)
+                    Text("اندازهٔ قلم این بخش: " + fontSize, color = Ink, fontSize = 12.sp)
+                    Slider(fontSize.toFloat(), { fontSize = it.toInt().coerceIn(9, 30) }, valueRange = 9f..30f)
+                    Text("رنگ قلم", color = Ink, fontSize = 12.sp)
+                    EditorColorPalette(textColor) { textColor = it }
+                    Text("تراز متن", color = Ink, fontSize = 12.sp)
+                    AlignmentChoiceRow(alignment) { alignment = it }
+                    Text("فونت کلی کتاب: " + displayFontName(initial.fontFamily.ifBlank { globalFontFamily }), color = Muted, fontSize = 10.sp)
                 }
             }
         },
@@ -1111,7 +1494,13 @@ private fun EditBlockDialog(initial: TextBlock, onDismiss: () -> Unit, onSave: (
                         }
                     }
                 } else {
-                    onSave(initial.copy(title = title.trim(), body = body))
+                    onSave(initial.copy(
+                        title = title.trim(), body = body,
+                        fontFamily = initial.fontFamily,
+                        fontSize = fontSize.coerceIn(9, 30),
+                        textColor = if (textColor == globalTextColor) initial.textColor else textColor,
+                        alignment = alignment
+                    ))
                 }
             }) { Text("ذخیره") }
         },

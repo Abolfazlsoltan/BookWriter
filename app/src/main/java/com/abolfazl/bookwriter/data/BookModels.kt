@@ -11,7 +11,11 @@ data class TextBlock(
     val id: String = UUID.randomUUID().toString(),
     val title: String = "",
     val body: String = "",
-    val tableCells: List<String> = emptyList()
+    val tableCells: List<String> = emptyList(),
+    val fontFamily: String = "",
+    val fontSize: Int = 0,
+    val textColor: String = "",
+    val alignment: String = "AUTO"
 )
 
 data class BookChapter(
@@ -25,7 +29,16 @@ data class BookDocument(
     val title: String = "کتاب بدون عنوان",
     val subtitle: String = "",
     val updatedAt: Long = System.currentTimeMillis(),
-    val chapters: List<BookChapter> = listOf(BookChapter(title = "فصل اول"))
+    val chapters: List<BookChapter> = listOf(BookChapter(title = "فصل اول")),
+    val showTitle: Boolean = true,
+    val titleAlignment: String = "CENTER",
+    val titleColor: String = "#1E2B2A",
+    val showSubtitle: Boolean = true,
+    val subtitleAlignment: String = "CENTER",
+    val subtitleColor: String = "#687572",
+    val showChapterTitles: Boolean = true,
+    val chapterTitleAlignment: String = "START",
+    val chapterTitleColor: String = "#285D56"
 ) {
     val blockCount: Int get() = chapters.sumOf { it.blocks.size }
     val wordCount: Int get() = chapters.sumOf { chapter ->
@@ -44,7 +57,9 @@ data class PrintSettings(
     val lineSpacing: Float = 1.25f,
     val direction: String = "RTL",
     val showPageNumbers: Boolean = true,
-    val showChapterBreaks: Boolean = true
+    val showChapterBreaks: Boolean = true,
+    val textColor: String = "#232630",
+    val tableStyle: String = "classic"
 )
 
 object BookStore {
@@ -89,12 +104,14 @@ object BookStore {
             PrintSettings(
                 paper = json.optString("paper", "A4"),
                 fontFamily = json.optString("fontFamily", "Serif"),
-                fontSize = json.optInt("fontSize", 12).coerceIn(8, 24),
+                fontSize = json.optInt("fontSize", 12).coerceIn(8, 30),
                 marginMm = json.optInt("marginMm", 18).coerceIn(5, 40),
                 lineSpacing = json.optDouble("lineSpacing", 1.25).toFloat().coerceIn(1f, 2.5f),
                 direction = json.optString("direction", "RTL"),
                 showPageNumbers = json.optBoolean("showPageNumbers", true),
-                showChapterBreaks = json.optBoolean("showChapterBreaks", true)
+                showChapterBreaks = json.optBoolean("showChapterBreaks", true),
+                textColor = json.optString("textColor", "#232630"),
+                tableStyle = json.optString("tableStyle", "classic")
             )
         } catch (_: Exception) {
             PrintSettings()
@@ -112,6 +129,8 @@ object BookStore {
                 .put("direction", settings.direction)
                 .put("showPageNumbers", settings.showPageNumbers)
                 .put("showChapterBreaks", settings.showChapterBreaks)
+                .put("textColor", settings.textColor)
+                .put("tableStyle", settings.tableStyle)
             File(context.filesDir, SETTINGS_FILE).writeText(json.toString(), Charsets.UTF_8)
         } catch (_: Exception) {
             // Keep the active settings in memory if the local write fails.
@@ -123,6 +142,15 @@ object BookStore {
         put("title", title)
         put("subtitle", subtitle)
         put("updatedAt", updatedAt)
+        put("showTitle", showTitle)
+        put("titleAlignment", titleAlignment)
+        put("titleColor", titleColor)
+        put("showSubtitle", showSubtitle)
+        put("subtitleAlignment", subtitleAlignment)
+        put("subtitleColor", subtitleColor)
+        put("showChapterTitles", showChapterTitles)
+        put("chapterTitleAlignment", chapterTitleAlignment)
+        put("chapterTitleColor", chapterTitleColor)
         put("chapters", JSONArray().apply {
             chapters.forEach { chapter ->
                 put(JSONObject().apply {
@@ -135,6 +163,10 @@ object BookStore {
                                 put("title", block.title)
                                 put("body", block.body)
                                 put("tableCells", JSONArray().apply { block.tableCells.forEach { put(it) } })
+                                put("fontFamily", block.fontFamily)
+                                put("fontSize", block.fontSize)
+                                put("textColor", block.textColor)
+                                put("alignment", block.alignment)
                             })
                         }
                     })
@@ -161,7 +193,11 @@ object BookStore {
                                     buildList {
                                         for (cellIndex in 0 until cells.length()) add(cells.optString(cellIndex))
                                     }
-                                } ?: emptyList()
+                                } ?: emptyList(),
+                                fontFamily = block.optString("fontFamily", ""),
+                                fontSize = block.optInt("fontSize", 0).coerceIn(0, 72),
+                                textColor = block.optString("textColor", "#232630"),
+                                alignment = block.optString("alignment", "AUTO")
                             )
                         )
                     }
@@ -180,7 +216,16 @@ object BookStore {
             title = optString("title", "کتاب"),
             subtitle = optString("subtitle"),
             updatedAt = optLong("updatedAt", System.currentTimeMillis()),
-            chapters = chapters.ifEmpty { listOf(BookChapter(title = "فصل اول")) }
+            chapters = chapters.ifEmpty { listOf(BookChapter(title = "فصل اول")) },
+            showTitle = optBoolean("showTitle", true),
+            titleAlignment = optString("titleAlignment", "CENTER"),
+            titleColor = optString("titleColor", "#1E2B2A"),
+            showSubtitle = optBoolean("showSubtitle", true),
+            subtitleAlignment = optString("subtitleAlignment", "CENTER"),
+            subtitleColor = optString("subtitleColor", "#687572"),
+            showChapterTitles = optBoolean("showChapterTitles", true),
+            chapterTitleAlignment = optString("chapterTitleAlignment", "START"),
+            chapterTitleColor = optString("chapterTitleColor", "#285D56")
         )
     }
 }
@@ -241,6 +286,18 @@ object BookOperations {
             })
         }
         return book.copy(chapters = chapters)
+    }
+
+    /** Append text to one existing prose block without changing any other block. */
+    fun appendTextToBlock(chapter: BookChapter, blockId: String, text: String): BookChapter {
+        if (text.isBlank()) return chapter
+        return chapter.copy(blocks = chapter.blocks.map { block ->
+            if (block.id != blockId || block.tableCells.size == 7) block
+            else {
+                val existing = block.body.trimEnd()
+                block.copy(body = if (existing.isBlank()) text else existing + "\n\n" + text)
+            }
+        })
     }
 
     fun normalizeForDuplicate(value: String): String {

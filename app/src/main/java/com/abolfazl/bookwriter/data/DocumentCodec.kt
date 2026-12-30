@@ -105,9 +105,9 @@ object DocumentCodec {
             val margin = (settings.marginMm * 72f / 25.4f).roundToInt().coerceAtLeast(24)
             val contentWidth = (pageWidth - margin * 2).coerceAtLeast(120)
             val bottom = pageHeight - margin
-            val baseTypeface = typefaceFor(settings.fontFamily)
+            val baseTypeface = FontLibrary.typeface(context, settings.fontFamily) ?: typefaceFor(settings.fontFamily)
             val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(35, 38, 48)
+                color = parseColor(settings.textColor, Color.rgb(35, 38, 48))
                 textSize = settings.fontSize * 1.34f
                 typeface = baseTypeface
             }
@@ -117,7 +117,7 @@ object DocumentCodec {
                 typeface = Typeface.create(baseTypeface, Typeface.BOLD)
             }
             val chapterPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(70, 57, 145)
+                color = parseColor(book.chapterTitleColor, Color.rgb(40, 93, 86))
                 textSize = settings.fontSize * 2.05f
                 typeface = Typeface.create(baseTypeface, Typeface.BOLD)
             }
@@ -155,10 +155,23 @@ object DocumentCodec {
                 y = margin.toFloat()
             }
 
-            fun drawTextFlow(text: String, paint: TextPaint, gapAfter: Float) {
+            fun layoutAlignment(value: String): Layout.Alignment = when (value.uppercase()) {
+                "CENTER" -> Layout.Alignment.ALIGN_CENTER
+                "LEFT" -> if (settings.direction == "RTL") Layout.Alignment.ALIGN_OPPOSITE else Layout.Alignment.ALIGN_NORMAL
+                "RIGHT" -> if (settings.direction == "RTL") Layout.Alignment.ALIGN_NORMAL else Layout.Alignment.ALIGN_OPPOSITE
+                "END" -> Layout.Alignment.ALIGN_OPPOSITE
+                else -> Layout.Alignment.ALIGN_NORMAL
+            }
+
+            fun drawTextFlow(
+                text: String,
+                paint: TextPaint,
+                gapAfter: Float,
+                alignment: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL
+            ) {
                 if (text.isBlank()) return
                 val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, contentWidth)
-                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setAlignment(alignment)
                     .setTextDirection(direction)
                     .setIncludePad(true)
                     .setLineSpacing((settings.lineSpacing - 1f).coerceAtLeast(0f) * paint.textSize, 1f)
@@ -194,14 +207,28 @@ object DocumentCodec {
 
             val vocabularyHeaders = listOf("شماره", "English", "IPA", "تلفظ فارسی", "معنی فارسی", "Example", "معنی مثال")
             val vocabularyColumnFractions = floatArrayOf(0.08f, 0.13f, 0.12f, 0.15f, 0.15f, 0.19f, 0.18f)
+            val tableHeaderColor = when (settings.tableStyle) {
+                "minimal" -> Color.rgb(48, 59, 70)
+                "warm" -> Color.rgb(128, 75, 58)
+                else -> Color.rgb(22, 122, 111)
+            }
+            val tableBodyColor = when (settings.tableStyle) {
+                "minimal" -> Color.rgb(250, 251, 252)
+                "warm" -> Color.rgb(255, 249, 240)
+                else -> Color.WHITE
+            }
             val vocabularyBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(190, 199, 196)
+                color = when (settings.tableStyle) {
+                    "minimal" -> Color.rgb(215, 221, 226)
+                    "warm" -> Color.rgb(222, 204, 185)
+                    else -> Color.rgb(190, 199, 196)
+                }
                 style = Paint.Style.STROKE
                 strokeWidth = 0.6f
             }
             fun drawVocabularyRow(cells: List<String>, header: Boolean) {
                 val cellPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = if (header) Color.WHITE else Color.rgb(35, 38, 48)
+                    color = if (header) Color.WHITE else parseColor(settings.textColor, Color.rgb(35, 38, 48))
                     textSize = (settings.fontSize * 0.94f).coerceAtLeast(8f)
                     typeface = if (header) Typeface.create(baseTypeface, Typeface.BOLD) else baseTypeface
                 }
@@ -225,7 +252,7 @@ object DocumentCodec {
                 }
                 val activeCanvas = canvas!!
                 val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = if (header) Color.rgb(22, 122, 111) else Color.WHITE
+                    color = if (header) tableHeaderColor else tableBodyColor
                     style = Paint.Style.FILL
                 }
                 var x = margin.toFloat()
@@ -249,11 +276,27 @@ object DocumentCodec {
 
             try {
                 startPage()
-                drawTextFlow(book.title.ifBlank { "بدون عنوان" }, chapterPaint, 16f)
-                if (book.subtitle.isNotBlank()) drawTextFlow(book.subtitle, headingPaint, 12f)
+                if (book.showTitle) {
+                    val titlePaint = TextPaint(chapterPaint).apply {
+                        color = parseColor(book.titleColor, Color.rgb(30, 43, 42))
+                        textSize = settings.fontSize * 2.15f
+                    }
+                    drawTextFlow(book.title.ifBlank { "بدون عنوان" }, titlePaint, 16f, layoutAlignment(book.titleAlignment))
+                }
+                if (book.showSubtitle && book.subtitle.isNotBlank()) {
+                    val subtitlePaint = TextPaint(headingPaint).apply {
+                        color = parseColor(book.subtitleColor, Color.rgb(104, 117, 114))
+                    }
+                    drawTextFlow(book.subtitle, subtitlePaint, 12f, layoutAlignment(book.subtitleAlignment))
+                }
                 book.chapters.forEachIndexed { index, chapter ->
                     if (settings.showChapterBreaks && index > 0) startPage()
-                    drawTextFlow(chapter.title, chapterPaint, 12f)
+                    if (book.showChapterTitles) {
+                        val chapterTitlePaint = TextPaint(chapterPaint).apply {
+                            color = parseColor(book.chapterTitleColor, Color.rgb(40, 93, 86))
+                        }
+                        drawTextFlow(chapter.title, chapterTitlePaint, 12f, layoutAlignment(book.chapterTitleAlignment))
+                    }
                     var blockIndex = 0
                     while (blockIndex < chapter.blocks.size) {
                         val block = chapter.blocks[blockIndex]
@@ -265,8 +308,23 @@ object DocumentCodec {
                             }
                             drawVocabularyTable(rows)
                         } else {
-                            if (block.title.isNotBlank()) drawTextFlow(block.title, headingPaint, 5f)
-                            if (block.body.isNotBlank()) drawTextFlow(block.body, bodyPaint, 11f)
+                            val blockFamily = if (block.fontFamily.isBlank()) baseTypeface
+                                else FontLibrary.typeface(context, block.fontFamily) ?: baseTypeface
+                            val blockSize = block.fontSize.takeIf { it > 0 } ?: settings.fontSize
+                            val blockColor = parseColor(block.textColor.ifBlank { settings.textColor }, Color.rgb(35, 38, 48))
+                            val blockHeadingPaint = TextPaint(headingPaint).apply {
+                                color = blockColor
+                                textSize = (blockSize + 2) * 1.72f
+                                typeface = Typeface.create(blockFamily, Typeface.BOLD)
+                            }
+                            val blockBodyPaint = TextPaint(bodyPaint).apply {
+                                color = blockColor
+                                textSize = blockSize * 1.34f
+                                typeface = blockFamily
+                            }
+                            val blockAlignment = layoutAlignment(block.alignment)
+                            if (block.title.isNotBlank()) drawTextFlow(block.title, blockHeadingPaint, 5f, blockAlignment)
+                            if (block.body.isNotBlank()) drawTextFlow(block.body, blockBodyPaint, 11f, blockAlignment)
                             blockIndex++
                         }
                     }
@@ -301,8 +359,23 @@ object DocumentCodec {
 <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>""")
 
-                val fontName = settings.fontFamily.replace("Serif", "Times New Roman")
-                    .replace("Sans", "Arial").replace("Monospace", "Courier New")
+                val fontName = FontLibrary.wordFamily(settings.fontFamily)
+                val tableHeaderHex = when (settings.tableStyle) {
+                    "minimal" -> "303B46"
+                    "warm" -> "804B3A"
+                    else -> "167A6F"
+                }
+                val tableBodyHex = when (settings.tableStyle) {
+                    "minimal" -> "FAFBFC"
+                    "warm" -> "FFF9F0"
+                    else -> "FFFFFF"
+                }
+                val tableBorderHex = when (settings.tableStyle) {
+                    "minimal" -> "D7DDE2"
+                    "warm" -> "DECCB9"
+                    else -> "AAB8B4"
+                }
+                val bodyTextHex = settings.textColor.removePrefix("#").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) } ?: "232630"
                 val (width, height) = pageSizeTwips(settings.paper)
                 val margin = (settings.marginMm * 56.7f).roundToInt()
                 val tableWidth = (width - margin * 2).coerceAtLeast(3000)
@@ -314,8 +387,8 @@ object DocumentCodec {
                     val alignment = if (isRtl) "right" else "left"
                     val bidi = if (isRtl) "<w:bidi/>" else ""
                     val bold = if (header) "<w:b/><w:bCs/>" else ""
-                    val shade = if (header) "<w:shd w:fill=\"167A6F\" w:val=\"clear\"/>" else ""
-                    val color = if (header) "FFFFFF" else "232630"
+                    val shade = if (header) "<w:shd w:fill=\"$tableHeaderHex\" w:val=\"clear\"/>" else "<w:shd w:fill=\"$tableBodyHex\" w:val=\"clear\"/>"
+                    val color = if (header) "FFFFFF" else bodyTextHex
                     return "<w:tc><w:tcPr><w:tcW w:w=\"" + cellWidth + "\" w:type=\"dxa\"/>" +
                         "<w:vAlign w:val=\"center\"/>" + shade + "</w:tcPr>" +
                         "<w:p><w:pPr>" + bidi + "<w:jc w:val=\"" + alignment + "\"/></w:pPr>" +
@@ -331,12 +404,12 @@ object DocumentCodec {
                     val output = StringBuilder()
                     output.append("<w:tbl><w:tblPr><w:tblW w:w=\"").append(tableWidth)
                         .append("\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/>")
-                    output.append("<w:tblBorders><w:top w:val=\"single\" w:sz=\"6\" w:color=\"AAB8B4\"/>")
-                    output.append("<w:left w:val=\"single\" w:sz=\"6\" w:color=\"AAB8B4\"/>")
-                    output.append("<w:bottom w:val=\"single\" w:sz=\"6\" w:color=\"AAB8B4\"/>")
-                    output.append("<w:right w:val=\"single\" w:sz=\"6\" w:color=\"AAB8B4\"/>")
-                    output.append("<w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"D4DCDA\"/>")
-                    output.append("<w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"D4DCDA\"/></w:tblBorders>")
+                    output.append("<w:tblBorders><w:top w:val=\"single\" w:sz=\"6\" w:color=\"$tableBorderHex\"/>")
+                    output.append("<w:left w:val=\"single\" w:sz=\"6\" w:color=\"$tableBorderHex\"/>")
+                    output.append("<w:bottom w:val=\"single\" w:sz=\"6\" w:color=\"$tableBorderHex\"/>")
+                    output.append("<w:right w:val=\"single\" w:sz=\"6\" w:color=\"$tableBorderHex\"/>")
+                    output.append("<w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"$tableBorderHex\"/>")
+                    output.append("<w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"$tableBorderHex\"/></w:tblBorders>")
                     output.append("<w:tblCellMar><w:top w:w=\"70\" w:type=\"dxa\"/><w:left w:w=\"65\" w:type=\"dxa\"/>")
                     output.append("<w:bottom w:w=\"70\" w:type=\"dxa\"/><w:right w:w=\"65\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid>")
                     columnWidths.forEach { output.append("<w:gridCol w:w=\"").append(it).append("\"/>") }
@@ -351,21 +424,35 @@ object DocumentCodec {
                     output.append("</w:tbl>")
                     return output.toString()
                 }
-                fun paragraph(text: String, size: Int, bold: Boolean = false) {
+                fun paragraph(
+                    text: String,
+                    size: Int,
+                    bold: Boolean = false,
+                    color: String = bodyTextHex,
+                    alignment: String = "AUTO",
+                    selectedFont: String = fontName
+                ) {
                     val escaped = xmlEscape(text)
                     val rtl = if (settings.direction == "RTL") "<w:bidi/>" else ""
-                    val align = if (settings.direction == "RTL") "right" else "left"
+                    val align = when (alignment.uppercase()) {
+                        "CENTER" -> "center"
+                        "LEFT" -> "left"
+                        "RIGHT" -> "right"
+                        "END" -> if (settings.direction == "RTL") "left" else "right"
+                        else -> if (settings.direction == "RTL") "right" else "left"
+                    }
+                    val safeColor = color.removePrefix("#").takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) } ?: bodyTextHex
                     body.append("""<w:p><w:pPr>$rtl<w:jc w:val="$align"/><w:spacing w:after="100" w:line="${(settings.lineSpacing * 240).roundToInt()}" w:lineRule="auto"/></w:pPr>""")
-                    body.append("""<w:r><w:rPr><w:rFonts w:ascii="$fontName" w:hAnsi="$fontName" w:cs="$fontName"/><w:sz w:val="$size"/><w:szCs w:val="$size"/>""")
+                    body.append("""<w:r><w:rPr><w:rFonts w:ascii="$selectedFont" w:hAnsi="$selectedFont" w:cs="$selectedFont"/><w:color w:val="$safeColor"/><w:sz w:val="$size"/><w:szCs w:val="$size"/>""")
                     if (bold) body.append("<w:b/><w:bCs/>")
                     if (settings.direction == "RTL") body.append("<w:rtl/>")
                     body.append("""</w:rPr><w:t xml:space="preserve">$escaped</w:t></w:r></w:p>""")
                 }
-                paragraph(book.title.ifBlank { "بدون عنوان" }, settings.fontSize * 2, true)
-                if (book.subtitle.isNotBlank()) paragraph(book.subtitle, settings.fontSize + 4)
+                if (book.showTitle) paragraph(book.title.ifBlank { "بدون عنوان" }, settings.fontSize * 2, true, book.titleColor, book.titleAlignment)
+                if (book.showSubtitle && book.subtitle.isNotBlank()) paragraph(book.subtitle, settings.fontSize + 4, false, book.subtitleColor, book.subtitleAlignment)
                 book.chapters.forEachIndexed { index, chapter ->
                     if (index > 0 && settings.showChapterBreaks) body.append("""<w:p><w:r><w:br w:type="page"/></w:r></w:p>""")
-                    paragraph(chapter.title, settings.fontSize + 6, true)
+                    if (book.showChapterTitles) paragraph(chapter.title, settings.fontSize + 6, true, book.chapterTitleColor, book.chapterTitleAlignment)
                     var blockIndex = 0
                     while (blockIndex < chapter.blocks.size) {
                         val block = chapter.blocks[blockIndex]
@@ -377,10 +464,14 @@ object DocumentCodec {
                             }
                             body.append(vocabularyTable(rows))
                         } else {
-                            if (block.title.isNotBlank()) paragraph(block.title, settings.fontSize + 2, true)
+                            val blockSize = block.fontSize.takeIf { it > 0 } ?: settings.fontSize
+                            val blockFont = if (block.fontFamily.isBlank()) fontName else FontLibrary.wordFamily(block.fontFamily)
+                            val blockColor = block.textColor.ifBlank { settings.textColor }
+                            if (block.title.isNotBlank()) paragraph(block.title, (blockSize + 2) * 2, true, blockColor, block.alignment, blockFont)
                             val normalizedBody = block.body.replace(13.toChar().toString() + 10.toChar(), 10.toChar().toString())
                             normalizedBody.lines().forEach { line ->
-                                if (line.isNotEmpty()) paragraph(line, settings.fontSize * 2) else body.append("<w:p/>")
+                                if (line.isNotEmpty()) paragraph(line, blockSize * 2, false, blockColor, block.alignment, blockFont)
+                                else body.append("<w:p/>")
                             }
                             blockIndex++
                         }
@@ -399,6 +490,12 @@ object DocumentCodec {
     private fun xmlEscape(value: String): String = value
         .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         .replace("\"", "&quot;").replace("'", "&apos;")
+
+    private fun parseColor(value: String, fallback: Int): Int = try {
+        Color.parseColor(value)
+    } catch (_: Exception) {
+        fallback
+    }
 
     private fun typefaceFor(family: String): Typeface = when (family) {
         "Sans" -> Typeface.create("sans-serif", Typeface.NORMAL)

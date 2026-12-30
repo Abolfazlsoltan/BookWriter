@@ -120,6 +120,20 @@ class BookOperationsTest {
         assertEquals("3. cat", renumbered.chapters[1].blocks[0].title)
     }
     @Test
+    fun appendingTextExtendsOnlyTheSelectedProseBlockAndPreservesExistingText() {
+        val first = TextBlock(title = "Part 1", body = "Original paragraph")
+        val second = TextBlock(title = "Part 2", body = "Keep this unchanged")
+        val chapter = BookChapter(title = "Chapter", blocks = listOf(first, second))
+
+        val updated = BookOperations.appendTextToBlock(chapter, first.id, "Added paragraph")
+
+        assertEquals("Original paragraph\n\nAdded paragraph", updated.blocks[0].body)
+        assertEquals("Keep this unchanged", updated.blocks[1].body)
+        assertEquals(chapter, BookOperations.appendTextToBlock(chapter, "missing", "ignored"))
+        assertEquals(chapter, BookOperations.appendTextToBlock(chapter, first.id, "   "))
+    }
+
+    @Test
     fun eachStructuredVocabularyEntryCountsAsExactlyOneWord() {
         val shortExample = VocabularyEntry(
             number = 1, english = "apple", ipa = "/ˈæp.əl/", persianPronunciation = "اَپِل",

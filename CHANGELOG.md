@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0 — Unified editor and print workspace
+
+- Replaced separate editing and print tabs with one editor workspace and expandable print/layout controls.
+- Clarified block actions with text labels and added chapter rename/delete controls.
+- Added append-to-existing-block flow for pasted text, preserving the existing content and testing this operation.
+- Added book title/subtitle/chapter heading visibility, alignment and color controls.
+- Added block-level font size, color and paragraph alignment.
+- Added on-demand font downloads (Vazirmatn, Noto Naskh Arabic, Noto Sans Arabic, Noto Kufi Arabic, Roboto), retaining each downloaded font's OFL license beside the local font file.
+- Added classic, minimal and warm vocabulary table themes for PDF and DOCX.
+- Improved text/background contrast and clarified the seven-column TSV instructions.
+- Preserved existing local book data through backwards-compatible defaults.
+
 ## 0.3.2
 
 - Count each structured seven-column vocabulary entry as exactly one word, regardless of the length of its meaning, pronunciation, example, or translation.
@@ -37,3 +49,4 @@
 - Initial native Android book-writing workspace.
 - Multi-book library, chapter and content-block editing, imports, duplicate cleanup, print layout, PDF preview and PDF/DOCX export.
 - Initial signed Android release.
+
