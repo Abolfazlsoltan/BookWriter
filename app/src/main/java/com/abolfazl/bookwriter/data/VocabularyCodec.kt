@@ -1,68 +1,97 @@
 package com.abolfazl.bookwriter.data
 
 data class VocabularyEntry(
-    val word: String,
-    val meaning: String,
-    val ipa: String = "",
-    val example: String = "",
-    val exampleTranslation: String = ""
+    val number: Int,
+    val english: String,
+    val ipa: String,
+    val persianPronunciation: String,
+    val persianMeaning: String,
+    val example: String,
+    val exampleTranslation: String
 ) {
     fun toTextBlock(): TextBlock {
-        val lines = buildList {
-            add("معنی: $meaning")
-            if (ipa.isNotBlank()) add("IPA: $ipa")
-            if (example.isNotBlank()) add("مثال: $example")
-            if (exampleTranslation.isNotBlank()) add("ترجمهٔ مثال: $exampleTranslation")
-        }
-        return TextBlock(title = word.trim(), body = lines.joinToString("\n"))
+        val cells = listOf(number.toString(), english, ipa, persianPronunciation, persianMeaning, example, exampleTranslation)
+        val body = listOf(
+            "شماره: " + number,
+            "English: " + english,
+            "IPA: " + ipa,
+            "تلفظ فارسی: " + persianPronunciation,
+            "معنی فارسی: " + persianMeaning,
+            "Example: " + example,
+            "معنی مثال: " + exampleTranslation
+        ).joinToString("\n")
+        return TextBlock(title = number.toString() + ". " + english, body = body, tableCells = cells)
     }
 }
 
 object VocabularyCodec {
-    /** Headerless TSV: word, Persian meaning, IPA, example, example translation. */
+    val headers = listOf("شماره", "English", "IPA", "تلفظ فارسی", "معنی فارسی", "Example", "معنی مثال")
+
+    /** Strict seven-column TSV matching the supplied Word samples. Header row is mandatory. */
     fun parseTsv(source: String): List<VocabularyEntry> {
+        val lines = source.replace("\r\n", "\n").replace('\r', '\n')
+            .lines()
+            .mapIndexed { index, raw -> index + 1 to raw }
+            .filter { it.second.isNotBlank() }
+
+        require(lines.isNotEmpty()) { "فایل خالی است." }
+
+        val headerLine = lines.first()
+        val actualHeaders = headerLine.second.split('\t', ignoreCase = false, limit = 8).map { it.trim() }
+        require(actualHeaders == headers) {
+            "سرستون‌های خط " + headerLine.first + " با نمونه یکسان نیست. ترتیب لازم: " + headers.joinToString(" | ")
+        }
+
         val entries = mutableListOf<VocabularyEntry>()
-        var firstContentRow = true
-        source.replace("\r\n", "\n").replace('\r', '\n').lines().forEachIndexed { index, raw ->
-            val line = raw.trimEnd()
-            if (line.isBlank() || line.trimStart().startsWith("#")) return@forEachIndexed
-            val columns = line.split('\t')
-            if (columns.size < 2 || columns.size > 5) {
-                throw IllegalArgumentException("ساختار خط ${index + 1} درست نیست؛ بین ۲ تا ۵ ستون لازم است.")
+        var expectedNumber = 1
+        lines.drop(1).forEach { (lineNumber, raw) ->
+            val values = raw.split('\t', ignoreCase = false, limit = 8).map { it.trim() }
+            require(values.size == 7) {
+                "خط " + lineNumber + " باید دقیقاً ۷ ستون داشته باشد؛ هیچ ستونی را حذف نکن."
             }
-            val values = columns.map { it.trim() }
-            val word = values[0]
-            val meaning = values[1]
-            if (firstContentRow) {
-                firstContentRow = false
-                if (word.equals("word", true) && meaning.equals("meaning", true)) return@forEachIndexed
+            val missing = headers.indices.filter { values[it].isBlank() }.map { headers[it] }
+            require(missing.isEmpty()) {
+                "خط " + lineNumber + " ناقص است. این فیلدها اجباری‌اند: " + missing.joinToString("، ")
             }
-            if (word.isBlank() || meaning.isBlank()) {
-                throw IllegalArgumentException("در خط ${index + 1}، واژهٔ انگلیسی و معنی فارسی اجباری است.")
+            val number = values[0].toIntOrNull()
+            require(number != null && number > 0) {
+                "شمارهٔ خط " + lineNumber + " باید یک عدد صحیح مثبت باشد."
+            }
+            require(number == expectedNumber) {
+                "شماره‌گذاری باید از ۱ شروع شود و پیوسته ادامه یابد؛ در خط " + lineNumber +
+                    " عدد " + expectedNumber + " انتظار می‌رفت."
             }
             entries += VocabularyEntry(
-                word = word,
-                meaning = meaning,
-                ipa = values.getOrElse(2) { "" },
-                example = values.getOrElse(3) { "" },
-                exampleTranslation = values.getOrElse(4) { "" }
+                number = number,
+                english = values[1],
+                ipa = values[2],
+                persianPronunciation = values[3],
+                persianMeaning = values[4],
+                example = values[5],
+                exampleTranslation = values[6]
             )
+            expectedNumber++
         }
-        require(entries.isNotEmpty()) { "هیچ واژهٔ معتبری پیدا نشد." }
+        require(entries.isNotEmpty()) { "بعد از سرستون‌ها هیچ مدخل واژگانی وجود ندارد." }
         return entries
     }
 
     fun exampleTemplate(): String = listOf(
-        "apple\tسیب\t/ˈæp.əl/\tI eat an apple.\tمن یک سیب می‌خورم.",
-        "borrow\tقرض گرفتن\t/ˈbɒr.əʊ/\tCan I borrow your pen?\tمی‌توانم خودکارت را قرض بگیرم؟"
+        headers.joinToString("\t"),
+        listOf("1", "mango", "/ˈmæŋɡoʊ/", "مَنگو", "انبه", "She peels the mango.", "او انبه را پوست می‌گیرد.").joinToString("\t"),
+        listOf("2", "grapes", "/ɡreɪps/", "گرِیپس", "انگور", "She washes the grapes.", "او انگورها را می‌شوید.").joinToString("\t")
     ).joinToString("\n")
 
     fun aiInstruction(): String = """
-هر خط یک واژه باشد و ستون‌ها با Tab جدا شوند. سربرگ ننویس.
-ترتیب ستون‌ها: واژه انگلیسی | معنی فارسی | IPA | مثال انگلیسی | ترجمه مثال.
-فقط دو ستون اول اجباری‌اند؛ ستون‌های بعدی را در صورت نداشتن خالی بگذار.
-هیچ توضیح یا شماره‌گذاری اضافه نکن.
-نمونه:
+هر واژه را دقیقاً در یک سطر TSV بنویس و ستون‌ها را با یک کاراکتر واقعی Tab جدا کن.
+سطر اول باید دقیقاً همین سرستون‌ها و همین ترتیب را داشته باشد:
+${headers.joinToString(" | ")}
+هر هفت ستون برای تک‌تک واژه‌ها اجباری است؛ هیچ مقدار یا ستونی را خالی نگذار:
+۱) شماره، ۲) متن انگلیسی، ۳) آوانگاری IPA، ۴) تلفظ فارسی، ۵) معنی فارسی،
+۶) مثال کامل انگلیسی، ۷) ترجمهٔ فارسی همان مثال.
+شماره‌گذاری را از ۱ آغاز کن و برای هر ردیف یکی افزایش بده.
+فقط TSV خام خروجی بده؛ بدون توضیح، فهرست Markdown، جدول Markdown یا حصار کد.
+قالب دقیق نمونه:
 ${exampleTemplate()}
 """.trim()
 }
