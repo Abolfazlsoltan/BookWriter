@@ -47,13 +47,15 @@ class VocabularyCodecTest {
     }
 
     @Test
-    fun requiresExactSampleHeadersAndSequentialPositiveNumbers() {
+    fun requiresExactSampleHeadersAndPositiveNumbersButAllowsBatchRestarts() {
         assertThrows(IllegalArgumentException::class.java) {
             VocabularyCodec.parseTsv("word\tmeaning\n1\tmango")
         }
-        assertThrows(IllegalArgumentException::class.java) {
-            VocabularyCodec.parseTsv(header + "\n2\tmango\t/ˈmæŋɡoʊ/\tمَنگو\tانبه\tShe peels the mango.\tاو انبه را پوست می‌گیرد.")
-        }
+        val repeatedBatchNumbers = VocabularyCodec.parseTsv(
+            header + "\n1\tmango\t/ˈmæŋɡoʊ/\tمَنگو\tانبه\tShe peels the mango.\tاو انبه را پوست می‌گیرد." +
+                "\n1\tgrapes\t/ɡreɪps/\tگرِیپس\tانگور\tShe washes the grapes.\tاو انگورها را می‌شوید."
+        )
+        assertEquals(listOf(1, 1), repeatedBatchNumbers.map { it.number })
         assertThrows(IllegalArgumentException::class.java) {
             VocabularyCodec.parseTsv(header + "\n0\tmango\t/ˈmæŋɡoʊ/\tمَنگو\tانبه\tShe peels the mango.\tاو انبه را پوست می‌گیرد.")
         }
