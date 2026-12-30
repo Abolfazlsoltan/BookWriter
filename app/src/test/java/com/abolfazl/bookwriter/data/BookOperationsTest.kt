@@ -119,4 +119,27 @@ class BookOperationsTest {
         assertEquals("1. apple", renumbered.chapters[0].blocks[0].title)
         assertEquals("3. cat", renumbered.chapters[1].blocks[0].title)
     }
+    @Test
+    fun eachStructuredVocabularyEntryCountsAsExactlyOneWord() {
+        val shortExample = VocabularyEntry(
+            number = 1, english = "apple", ipa = "/ˈæp.əl/", persianPronunciation = "اَپِل",
+            persianMeaning = "سیب", example = "I eat it.", exampleTranslation = "من آن را می‌خورم."
+        ).toTextBlock()
+        val longExample = VocabularyEntry(
+            number = 2, english = "look forward to", ipa = "/lʊk ˈfɔːrwərd tuː/",
+            persianPronunciation = "لوک فوروِرد تو", persianMeaning = "مشتاقانه منتظر بودن",
+            example = "I am really looking forward to seeing all of my friends next weekend.",
+            exampleTranslation = "من واقعاً مشتاق دیدن همهٔ دوستانم در آخر هفتهٔ آینده هستم."
+        ).toTextBlock()
+        val ordinaryText = TextBlock(title = "یادداشت", body = "این یک متن معمولی است.")
+        val book = BookDocument(
+            title = "واژگان",
+            chapters = listOf(BookChapter(title = "واژه‌ها", blocks = listOf(shortExample, longExample, ordinaryText)))
+        )
+
+        assertEquals(1, shortExample.tableCells.size.let { if (it == 7) 1 else 0 })
+        assertEquals(1, longExample.tableCells.size.let { if (it == 7) 1 else 0 })
+        assertEquals(2, book.wordCount)
+    }
+
 }
