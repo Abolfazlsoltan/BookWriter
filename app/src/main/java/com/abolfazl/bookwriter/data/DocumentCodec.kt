@@ -192,6 +192,61 @@ object DocumentCodec {
                 }
             }
 
+            val vocabularyHeaders = listOf("شماره", "English", "IPA", "تلفظ فارسی", "معنی فارسی", "Example", "معنی مثال")
+            val vocabularyColumnFractions = floatArrayOf(0.08f, 0.13f, 0.12f, 0.15f, 0.15f, 0.19f, 0.18f)
+            val vocabularyBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(190, 199, 196)
+                style = Paint.Style.STROKE
+                strokeWidth = 0.6f
+            }
+            fun drawVocabularyRow(cells: List<String>, header: Boolean) {
+                val cellPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (header) Color.WHITE else Color.rgb(35, 38, 48)
+                    textSize = (settings.fontSize * 0.94f).coerceAtLeast(8f)
+                    typeface = if (header) Typeface.create(baseTypeface, Typeface.BOLD) else baseTypeface
+                }
+                val cellWidths = vocabularyColumnFractions.map { (contentWidth * it).roundToInt().coerceAtLeast(24) }
+                val layouts = cells.mapIndexed { index, value ->
+                    val width = (cellWidths[index] - 8).coerceAtLeast(16)
+                    val cellDirection = if (value.any { it in '\u0600'..'\u06FF' })
+                        TextDirectionHeuristics.FIRSTSTRONG_RTL else TextDirectionHeuristics.FIRSTSTRONG_LTR
+                    StaticLayout.Builder.obtain(value, 0, value.length, cellPaint, width)
+                        .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                        .setTextDirection(cellDirection)
+                        .setIncludePad(true)
+                        .build()
+                }
+                val padding = 4f
+                val rowHeight = layouts.maxOf { it.height }.toFloat() + padding * 2
+                if (page == null) startPage()
+                if (y + rowHeight > bottom) {
+                    startPage()
+                    if (!header) drawVocabularyRow(vocabularyHeaders, true)
+                }
+                val activeCanvas = canvas!!
+                val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (header) Color.rgb(22, 122, 111) else Color.WHITE
+                    style = Paint.Style.FILL
+                }
+                var x = margin.toFloat()
+                layouts.forEachIndexed { index, layout ->
+                    val cellWidth = cellWidths[index].toFloat()
+                    activeCanvas.drawRect(x, y, x + cellWidth, y + rowHeight, backgroundPaint)
+                    activeCanvas.drawRect(x, y, x + cellWidth, y + rowHeight, vocabularyBorderPaint)
+                    activeCanvas.save()
+                    activeCanvas.translate(x + padding, y + padding)
+                    layout.draw(activeCanvas)
+                    activeCanvas.restore()
+                    x += cellWidth
+                }
+                y += rowHeight
+            }
+            fun drawVocabularyTable(rows: List<List<String>>) {
+                drawVocabularyRow(vocabularyHeaders, true)
+                rows.forEach { drawVocabularyRow(it, false) }
+                y += 6f
+            }
+
             try {
                 startPage()
                 drawTextFlow(book.title.ifBlank { "بدون عنوان" }, chapterPaint, 16f)
@@ -199,9 +254,21 @@ object DocumentCodec {
                 book.chapters.forEachIndexed { index, chapter ->
                     if (settings.showChapterBreaks && index > 0) startPage()
                     drawTextFlow(chapter.title, chapterPaint, 12f)
-                    chapter.blocks.forEach { block ->
-                        if (block.title.isNotBlank()) drawTextFlow(block.title, headingPaint, 5f)
-                        if (block.body.isNotBlank()) drawTextFlow(block.body, bodyPaint, 11f)
+                    var blockIndex = 0
+                    while (blockIndex < chapter.blocks.size) {
+                        val block = chapter.blocks[blockIndex]
+                        if (block.tableCells.size == 7) {
+                            val rows = mutableListOf<List<String>>()
+                            while (blockIndex < chapter.blocks.size && chapter.blocks[blockIndex].tableCells.size == 7) {
+                                rows += chapter.blocks[blockIndex].tableCells
+                                blockIndex++
+                            }
+                            drawVocabularyTable(rows)
+                        } else {
+                            if (block.title.isNotBlank()) drawTextFlow(block.title, headingPaint, 5f)
+                            if (block.body.isNotBlank()) drawTextFlow(block.body, bodyPaint, 11f)
+                            blockIndex++
+                        }
                     }
                 }
                 finishCurrentPage()
@@ -236,7 +303,54 @@ object DocumentCodec {
 
                 val fontName = settings.fontFamily.replace("Serif", "Times New Roman")
                     .replace("Sans", "Arial").replace("Monospace", "Courier New")
+                val (width, height) = pageSizeTwips(settings.paper)
+                val margin = (settings.marginMm * 56.7f).roundToInt()
+                val tableWidth = (width - margin * 2).coerceAtLeast(3000)
+                val columnWeights = intArrayOf(6, 13, 12, 15, 15, 19, 20)
+                val columnWidths = columnWeights.map { tableWidth * it / 100 }
                 val body = StringBuilder()
+                fun vocabularyCell(text: String, cellWidth: Int, header: Boolean): String {
+                    val isRtl = text.any { it in '\u0600'..'\u06FF' }
+                    val alignment = if (isRtl) "right" else "left"
+                    val bidi = if (isRtl) "<w:bidi/>" else ""
+                    val bold = if (header) "<w:b/><w:bCs/>" else ""
+                    val shade = if (header) "<w:shd w:fill=\"167A6F\" w:val=\"clear\"/>" else ""
+                    val color = if (header) "FFFFFF" else "232630"
+                    return "<w:tc><w:tcPr><w:tcW w:w=\"" + cellWidth + "\" w:type=\"dxa\"/>" +
+                        "<w:vAlign w:val=\"center\"/>" + shade + "</w:tcPr>" +
+                        "<w:p><w:pPr>" + bidi + "<w:jc w:val=\"" + alignment + "\"/></w:pPr>" +
+                        "<w:r><w:rPr><w:rFonts w:ascii=\"" + fontName + "\" w:hAnsi=\"" + fontName +
+                        "\" w:cs=\"" + fontName + "\"/><w:color w:val=\"" + color + "\"/>" +
+                        "<w:sz w:val=\"" + (settings.fontSize * 2) + "\"/><w:szCs w:val=\"" +
+                        (settings.fontSize * 2) + "\"/>" + bold + (if (isRtl) "<w:rtl/>" else "") +
+                        "</w:rPr><w:t xml:space=\"preserve\">" + xmlEscape(text) +
+                        "</w:t></w:r></w:p></w:tc>"
+                }
+                fun vocabularyTable(rows: List<List<String>>): String {
+                    val headers = listOf("شماره", "English", "IPA", "تلفظ فارسی", "معنی فارسی", "Example", "معنی مثال")
+                    val output = StringBuilder()
+                    output.append("<w:tbl><w:tblPr><w:tblW w:w=\"").append(tableWidth)
+                        .append("\" w:type=\"dxa\"/><w:tblLayout w:type=\"fixed\"/>")
+                    output.append("<w:tblBorders><w:top w:val=\"single\" w:sz=\"6\" w:color=\"AAB8B4\"/>")
+                    output.append("<w:left w:val=\"single\" w:sz=\"6\" w:color=\"AAB8B4\"/>")
+                    output.append("<w:bottom w:val=\"single\" w:sz=\"6\" w:color=\"AAB8B4\"/>")
+                    output.append("<w:right w:val=\"single\" w:sz=\"6\" w:color=\"AAB8B4\"/>")
+                    output.append("<w:insideH w:val=\"single\" w:sz=\"4\" w:color=\"D4DCDA\"/>")
+                    output.append("<w:insideV w:val=\"single\" w:sz=\"4\" w:color=\"D4DCDA\"/></w:tblBorders>")
+                    output.append("<w:tblCellMar><w:top w:w=\"70\" w:type=\"dxa\"/><w:left w:w=\"65\" w:type=\"dxa\"/>")
+                    output.append("<w:bottom w:w=\"70\" w:type=\"dxa\"/><w:right w:w=\"65\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid>")
+                    columnWidths.forEach { output.append("<w:gridCol w:w=\"").append(it).append("\"/>") }
+                    output.append("</w:tblGrid><w:tr><w:trPr><w:tblHeader/></w:trPr>")
+                    headers.forEachIndexed { index, value -> output.append(vocabularyCell(value, columnWidths[index], true)) }
+                    output.append("</w:tr>")
+                    rows.forEach { row ->
+                        output.append("<w:tr>")
+                        row.forEachIndexed { index, value -> output.append(vocabularyCell(value, columnWidths[index], false)) }
+                        output.append("</w:tr>")
+                    }
+                    output.append("</w:tbl>")
+                    return output.toString()
+                }
                 fun paragraph(text: String, size: Int, bold: Boolean = false) {
                     val escaped = xmlEscape(text)
                     val rtl = if (settings.direction == "RTL") "<w:bidi/>" else ""
@@ -252,16 +366,26 @@ object DocumentCodec {
                 book.chapters.forEachIndexed { index, chapter ->
                     if (index > 0 && settings.showChapterBreaks) body.append("""<w:p><w:r><w:br w:type="page"/></w:r></w:p>""")
                     paragraph(chapter.title, settings.fontSize + 6, true)
-                    chapter.blocks.forEach { block ->
-                        if (block.title.isNotBlank()) paragraph(block.title, settings.fontSize + 2, true)
-                        val normalizedBody = block.body.replace(13.toChar().toString() + 10.toChar(), 10.toChar().toString())
-                        normalizedBody.lines().forEach { line ->
-                            if (line.isNotEmpty()) paragraph(line, settings.fontSize * 2) else body.append("<w:p/>")
+                    var blockIndex = 0
+                    while (blockIndex < chapter.blocks.size) {
+                        val block = chapter.blocks[blockIndex]
+                        if (block.tableCells.size == 7) {
+                            val rows = mutableListOf<List<String>>()
+                            while (blockIndex < chapter.blocks.size && chapter.blocks[blockIndex].tableCells.size == 7) {
+                                rows += chapter.blocks[blockIndex].tableCells
+                                blockIndex++
+                            }
+                            body.append(vocabularyTable(rows))
+                        } else {
+                            if (block.title.isNotBlank()) paragraph(block.title, settings.fontSize + 2, true)
+                            val normalizedBody = block.body.replace(13.toChar().toString() + 10.toChar(), 10.toChar().toString())
+                            normalizedBody.lines().forEach { line ->
+                                if (line.isNotEmpty()) paragraph(line, settings.fontSize * 2) else body.append("<w:p/>")
+                            }
+                            blockIndex++
                         }
                     }
                 }
-                val (width, height) = pageSizeTwips(settings.paper)
-                val margin = (settings.marginMm * 56.7f).roundToInt()
                 val section = """<w:sectPr><w:pgSz w:w="$width" w:h="$height"/><w:pgMar w:top="$margin" w:right="$margin" w:bottom="$margin" w:left="$margin" w:header="360" w:footer="360" w:gutter="0"/></w:sectPr>"""
                 entry("word/document.xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>$body$section</w:body></w:document>""")
