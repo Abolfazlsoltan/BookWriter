@@ -1,15 +1,17 @@
 # Changelog
 
-## 0.1.0 — First signed release
+## 0.2.0
 
-- Added a local multi-book library with chapters and editable text blocks.
-- Added direct paste of long AI-generated text.
-- Added TXT, Markdown, CSV, DOCX and selectable-text PDF import.
-- Added editing, adding, deleting, searching and manual reordering of content.
-- Added exact repeated-line cleanup across a book.
-- Added A4/A5/B5 print settings, font family and size, margins, line spacing, text direction, page numbers and chapter page breaks.
-- Added PDF-based print preview with page navigation.
-- Added PDF and editable DOCX export.
-- Added local persistence for books and print settings.
-- Added GitHub Release update checking and Android installer hand-off.
-- Added a signed-release CI workflow with keystore validation and APK signature verification.
+- Refreshed the interface with a light editorial visual system, clearer hierarchy, a redesigned home screen and an application icon.
+- Added a compact headerless TSV vocabulary format and an in-app AI prompt/template guide.
+- Added direct TSV file import and a vocabulary mode for pasted AI output.
+- Added automatic release checks on launch and on foreground resume, with a manual check screen.
+- Hardened update downloads with GitHub SHA-256 digest verification, package identity/version checks and signing-certificate matching before Android's installer is opened.
+- Added tests for TSV parsing and numeric version comparisons.
+- Preserved the stable release signing certificate from 0.1.0 so Android can update the existing installation.
+
+## 0.1.0
+
+- Initial native Android book-writing workspace.
+- Multi-book library, chapter and content-block editing, imports, duplicate cleanup, print layout, PDF preview and PDF/DOCX export.
+- Initial signed Android release.
