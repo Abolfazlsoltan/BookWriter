@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -106,11 +108,26 @@ fun BookWriterApp(activity: Activity) {
         }
     }
 
-    fun addVocabularyEntries(entries: List<VocabularyEntry>) {
+    fun addVocabularyEntries(entries: List<VocabularyEntry>, categoryTitle: String? = null) {
+        val newBlocks = entries.map { it.toTextBlock() }
         changeBook { current ->
-            current.copy(chapters = current.chapters.map { ch ->
-                if (ch.id == selectedChapterId) ch.copy(blocks = ch.blocks + entries.map { it.toTextBlock() }) else ch
-            })
+            val target = current.chapters.firstOrNull { it.id == selectedChapterId }
+            if (target == null) {
+                current.copy(chapters = current.chapters + BookChapter(title = categoryTitle ?: "واژگان", blocks = newBlocks))
+            } else if (categoryTitle != null && target.blocks.isNotEmpty()) {
+                val newChapter = BookChapter(title = categoryTitle, blocks = newBlocks)
+                selectedChapterId = newChapter.id
+                current.copy(chapters = current.chapters + newChapter)
+            } else {
+                current.copy(chapters = current.chapters.map { ch ->
+                    if (ch.id == selectedChapterId) {
+                        ch.copy(
+                            title = if (ch.blocks.isEmpty() && categoryTitle != null) categoryTitle else ch.title,
+                            blocks = ch.blocks + newBlocks
+                        )
+                    } else ch
+                })
+            }
         }
     }
 
@@ -168,9 +185,9 @@ fun BookWriterApp(activity: Activity) {
                     val name = fileName(context, uri)
                     val text = DocumentCodec.importText(context, uri, name)
                     val extension = name.substringAfterLast('.', "").lowercase()
-                    if (text.isNotBlank() && (extension == "tsv" || extension == "vocab")) {
+                    if (text.isNotBlank() && (extension == "tsv" || extension == "vocab" || VocabularyCodec.hasHeader(text))) {
                         val entries = VocabularyCodec.parseTsv(text)
-                        addVocabularyEntries(entries)
+                        addVocabularyEntries(entries, VocabularyCodec.categoryTitle(text))
                         imported += entries.size
                     } else if (text.isNotBlank()) {
                         addText(name.substringBeforeLast('.', name), text)
@@ -406,9 +423,9 @@ fun BookWriterApp(activity: Activity) {
                     OutlinedTextField(pastedBody, { pastedBody = it }, label = { Text("متن یا دادهٔ TSV") }, modifier = Modifier.fillMaxWidth().height(230.dp), minLines = 8)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = pasteAsVocabulary, onCheckedChange = { pasteAsVocabulary = it })
-                        Text("ورودی، فهرست واژگان با ستون‌های Tab است.", color = Ink, fontSize = 11.sp)
+                        Text("ورودی، جدول واژگان هفت‌ستونهٔ نمونه با Tab است.", color = Ink, fontSize = 11.sp)
                     }
-                    TextButton(onClick = { showFormatGuide = true }) { Text("نمایش قالب استاندارد واژگان") }
+                    TextButton(onClick = { showFormatGuide = true }) { Text("نمایش قالب هفت‌ستونهٔ استاندارد") }
                 }
             },
             confirmButton = {
@@ -416,8 +433,8 @@ fun BookWriterApp(activity: Activity) {
                     if (pasteAsVocabulary) {
                         try {
                             val entries = VocabularyCodec.parseTsv(pastedBody)
-                            addVocabularyEntries(entries)
-                            message = "${entries.size} واژه به کتاب اضافه شد."
+                            addVocabularyEntries(entries, VocabularyCodec.categoryTitle(pastedBody))
+                            message = "${entries.size} واژه با هفت فیلد کامل به کتاب اضافه شد."
                             pastedBody = ""
                             pastedTitle = ""
                             pasteAsVocabulary = false
@@ -697,25 +714,35 @@ private fun MorePage(
 private fun VocabularyFormatDialog(onDismiss: () -> Unit, onCopy: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("قالب فشردهٔ واژگان (TSV)") },
+        title = { Text("قالب دقیق واژگان نمونه (۷ ستون)") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                Text("هر خط یک واژه است. ستون‌ها با کلید Tab از هم جدا می‌شوند؛ دو ستون اول اجباری و سه ستون بعدی اختیاری‌اند.", color = Muted, fontSize = 12.sp, lineHeight = 19.sp)
+                Text(
+                    "هر مدخل باید دقیقاً هفت فیلد داشته باشد و هیچ‌کدام اختیاری نیست. ترتیب ستون‌ها دقیقاً مانند فایل‌های Word نمونه است.",
+                    color = Muted, fontSize = 12.sp, lineHeight = 19.sp
+                )
                 Surface(color = SoftPanel, shape = RoundedCornerShape(12.dp)) {
                     Text(
-                        "word\\tmeaning\\tIPA\\texample\\texample_fa\napple\\tسیب\\t/ˈæp.əl/\\tI eat an apple.\\tمن یک سیب می‌خورم.\nborrow\\tقرض گرفتن",
+                        "شماره | English | IPA | تلفظ فارسی | معنی فارسی | Example | معنی مثال\n" +
+                            "1 | mango | /ˈmæŋɡoʊ/ | مَنگو | انبه | She peels the mango. | او انبه را پوست می‌گیرد.",
                         color = Ink,
                         modifier = Modifier.fillMaxWidth().padding(12.dp),
                         fontSize = 10.sp,
                         lineHeight = 18.sp
                     )
                 }
-                Text("ترتیب ستون‌ها: واژهٔ انگلیسی، معنی فارسی، تلفظ IPA، مثال انگلیسی، ترجمهٔ مثال.", color = Muted, fontSize = 11.sp, lineHeight = 18.sp)
-                Text("فایل را با پسوند .tsv وارد کن، یا هنگام چسباندن متن گزینهٔ «ورودی واژگان TSV» را فعال کن.", color = Muted, fontSize = 11.sp, lineHeight = 18.sp)
+                Text(
+                    "شماره‌گذاری از ۱ شروع می‌شود. تلفظ IPA، تلفظ فارسی، معنی، مثال انگلیسی و ترجمهٔ همان مثال همگی الزامی‌اند. ورودی ناقص پذیرفته نمی‌شود.",
+                    color = Muted, fontSize = 11.sp, lineHeight = 18.sp
+                )
+                Text(
+                    "فایل TSV یا DOCX نمونه را وارد کن، یا متن خام TSV را بچسبان و گزینهٔ ورودی واژگان را فعال کن. دستور تولید دقیق برای AI با دکمهٔ زیر کپی می‌شود.",
+                    color = Muted, fontSize = 11.sp, lineHeight = 18.sp
+                )
             }
         },
         confirmButton = {
-            TextButton(onClick = onCopy) { Icon(Icons.Default.ContentCopy, null); Spacer(Modifier.width(5.dp)); Text("کپی دستور برای AI") }
+            TextButton(onClick = onCopy) { Icon(Icons.Default.ContentCopy, null); Spacer(Modifier.width(5.dp)); Text("کپی دستور کامل برای AI") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("بستن") } }
     )
@@ -1007,16 +1034,67 @@ private fun PdfPreviewPage(book: BookDocument, settings: PrintSettings, onBack: 
 private fun EditBlockDialog(initial: TextBlock, onDismiss: () -> Unit, onSave: (TextBlock) -> Unit) {
     var title by remember(initial.id) { mutableStateOf(initial.title) }
     var body by remember(initial.id) { mutableStateOf(initial.body) }
+    val isVocabulary = initial.tableCells.size == 7
+    var cells by remember(initial.id) { mutableStateOf(initial.tableCells.toList()) }
+    var validationError by remember(initial.id) { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial.title.isBlank() && initial.body.isBlank()) "افزودن بخش" else "ویرایش بخش") },
+        title = { Text(if (isVocabulary) "ویرایش مدخل واژگان" else if (initial.title.isBlank() && initial.body.isBlank()) "افزودن بخش" else "ویرایش بخش") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it }, label = { Text("عنوان بخش") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                OutlinedTextField(body, { body = it }, label = { Text("متن بخش") }, modifier = Modifier.fillMaxWidth().height(230.dp), minLines = 7)
+            if (isVocabulary) {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Text("تمام هفت فیلد اجباری هستند.", color = Muted, fontSize = 11.sp)
+                    cells.forEachIndexed { index, value ->
+                        OutlinedTextField(
+                            value = value,
+                            onValueChange = { next ->
+                                cells = cells.toMutableList().also { it[index] = next }
+                                validationError = ""
+                            },
+                            label = { Text(VocabularyCodec.headers[index]) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = index != 5 && index != 6
+                        )
+                    }
+                    if (validationError.isNotBlank()) Text(validationError, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(title, { title = it }, label = { Text("عنوان بخش") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(body, { body = it }, label = { Text("متن بخش") }, modifier = Modifier.fillMaxWidth().height(230.dp), minLines = 7)
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(initial.copy(title = title.trim(), body = body)) }) { Text("ذخیره") } },
+        confirmButton = {
+            TextButton(onClick = {
+                if (isVocabulary) {
+                    if (cells.size != 7 || cells.any { it.isBlank() }) {
+                        validationError = "هیچ‌یک از هفت فیلد نباید خالی باشد."
+                    } else {
+                        val number = cells[0].toIntOrNull()
+                        if (number == null || number <= 0) {
+                            validationError = "شماره باید عدد صحیح مثبت باشد."
+                        } else {
+                            val entry = VocabularyEntry(
+                                number = number,
+                                english = cells[1],
+                                ipa = cells[2],
+                                persianPronunciation = cells[3],
+                                persianMeaning = cells[4],
+                                example = cells[5],
+                                exampleTranslation = cells[6]
+                            )
+                            onSave(entry.toTextBlock().copy(id = initial.id))
+                        }
+                    }
+                } else {
+                    onSave(initial.copy(title = title.trim(), body = body))
+                }
+            }) { Text("ذخیره") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("لغو") } }
     )
 }
