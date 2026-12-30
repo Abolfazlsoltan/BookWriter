@@ -202,8 +202,15 @@ object BookOperations {
         var removed = 0
         val chapters = book.chapters.map { chapter ->
             val blocks = chapter.blocks.mapNotNull { block ->
-                val output = ArrayList<String>()
-                block.body.replace("\r\n", "\n").replace('\r', '\n').lines().forEach { line ->
+                if (block.tableCells.size == 7) {
+                    val rowKey = normalizeForDuplicate(block.tableCells.joinToString(" "))
+                    if (rowKey.isBlank() || seen.add(rowKey)) block else {
+                        removed++
+                        null
+                    }
+                } else {
+                    val output = ArrayList<String>()
+                    block.body.replace("\r\n", "\n").replace('\r', '\n').lines().forEach { line ->
                     val normalized = normalizeForDuplicate(line)
                     if (normalized.isEmpty()) {
                         if (output.lastOrNull()?.isNotEmpty() == true) output.add("")
@@ -214,8 +221,9 @@ object BookOperations {
                     }
                 }
                 while (output.lastOrNull()?.isEmpty() == true) output.removeAt(output.lastIndex)
-                val cleaned = output.joinToString("\n")
-                if (cleaned.isBlank() && block.title.isBlank()) null else block.copy(body = cleaned)
+                    val cleaned = output.joinToString("\n")
+                    if (cleaned.isBlank() && block.title.isBlank()) null else block.copy(body = cleaned)
+                }
             }
             chapter.copy(blocks = blocks)
         }
