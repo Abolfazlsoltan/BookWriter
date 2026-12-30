@@ -52,4 +52,40 @@ class BookOperationsTest {
         assertEquals(first.tableCells, cleaned.chapters.first().blocks.first().tableCells)
         assertEquals(distinct.tableCells, cleaned.chapters.first().blocks.last().tableCells)
     }
+    @Test
+    fun appendsNewBatchesAfterExistingRowsAndRenumbersRepeatedSourceNumbers() {
+        val first = VocabularyEntry(
+            number = 1, english = "apple", ipa = "/ˈæp.əl/", persianPronunciation = "اَپِل",
+            persianMeaning = "سیب", example = "I eat an apple.", exampleTranslation = "من یک سیب می‌خورم."
+        ).toTextBlock()
+        val existingWithGap = VocabularyEntry(
+            number = 9, english = "banana", ipa = "/bəˈnæn.ə/", persianPronunciation = "بَنَنا",
+            persianMeaning = "موز", example = "The banana is yellow.", exampleTranslation = "موز زرد است."
+        ).toTextBlock()
+        val note = TextBlock(title = "یادداشت", body = "این متن باید حفظ شود.")
+        val chapter = BookChapter(title = "میوه‌ها", blocks = listOf(first, note, existingWithGap))
+        val incoming = listOf(
+            VocabularyEntry(
+                number = 1, english = "mango", ipa = "/ˈmæŋɡoʊ/", persianPronunciation = "مَنگو",
+                persianMeaning = "انبه", example = "She peels the mango.", exampleTranslation = "او انبه را پوست می‌گیرد."
+            ),
+            VocabularyEntry(
+                number = 1, english = "grapes", ipa = "/ɡreɪps/", persianPronunciation = "گرِیپس",
+                persianMeaning = "انگور", example = "She washes the grapes.", exampleTranslation = "او انگورها را می‌شوید."
+            )
+        )
+
+        val updated = BookOperations.appendVocabularyEntries(chapter, incoming)
+        val rows = updated.blocks.filter { it.tableCells.size == 7 }
+
+        assertEquals(listOf("1", "2", "3", "4"), rows.map { it.tableCells[0] })
+        assertEquals("1. apple", rows[0].title)
+        assertEquals("شماره: 2", rows[1].body.substringBefore("\n"))
+        assertEquals("3. mango", rows[2].title)
+        assertEquals("4. grapes", rows[3].title)
+        assertEquals(note.id, updated.blocks[1].id)
+        assertEquals("این متن باید حفظ شود.", updated.blocks[1].body)
+        assertEquals("She washes the grapes.", rows[3].tableCells[5])
+    }
+
 }
