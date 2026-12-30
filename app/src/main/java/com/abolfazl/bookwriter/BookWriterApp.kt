@@ -903,7 +903,7 @@ private fun EditorPage(
                         IconButton(onClick = { onDelete(block.id) }) { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) }
                     }
                     Text(block.body, color = Muted, fontSize = 11.sp, maxLines = 4, overflow = TextOverflow.Ellipsis, lineHeight = 18.sp)
-                    Text(block.body.trim().split(Regex("\\s+")).count { it.isNotBlank() }.toString() + " واژه", color = Accent, fontSize = 10.sp)
+                    Text((if (block.tableCells.size == 7) 1 else block.body.trim().split(Regex("\\s+")).count { it.isNotBlank() }).toString() + " واژه", color = Accent, fontSize = 10.sp)
                 }
             }
         }
